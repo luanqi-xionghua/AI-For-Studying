@@ -410,3 +410,11 @@ SQLite `settings` 表：`memory.v1.index`、`memory.v1.global`、`memory.v1.doc.
 - 发布说明：`docs/release-notes-1.2.9.md`，与 GitHub Release 正文一致。
 - 兼容：数据目录、SQLite `user_version`、`localStorage` 键、备份格式、模型协议不变；升级后首次启动按既有机制清理一次浏览器缓存。
 - 发布边界：本次未做代码签名（首次运行可能触发 SmartScreen）；真实模型端到端、原生另存为等人工场景沿用上文的剩余风险说明。
+
+## 获取模型列表在 Anthropic 协议下 404（2026-11-29，随 1.3.0 发布）
+
+- **现象**：设置里选「自定义接口 + Anthropic Messages」，地址填 `https://api.deepseek.com/anthropic`，点「获取模型列表」报 `…/anthropic/v1/models?limit=1000 answered 404`。
+- **根因**：不是本应用的请求出错。Harness 依赖 `@deepseek-ai/dsh-llm-pi-ai` 的 `listingUrl()`（`lib/index.js`）对 `anthropic-messages` 只请求 `{根}/v1/models?limit=1000`（带 `x-api-key` + `anthropic-version`），而 DeepSeek 的 `/anthropic` 入口只开放 `POST /v1/messages`，没有模型列表；DeepSeek 自己的列表在 `GET https://api.deepseek.com/models`（OpenAI 格式，Chat Completions 协议能读到）。聊天不受影响。同类只开放 `/v1/messages` 的 Anthropic 兼容网关都会遇到。官方 `https://api.anthropic.com` 不受影响。
+- **本次改动（仅提示文案）**：`frontend/src/ai/connection.mjs` 新增 `listingFailure(message)`；`listModels` 遇到 `answered 404 / 405 / 501` 时改抛「这个接口没有提供模型列表（/anthropic/v1/models 返回 404），请直接填写模型名称。」，原错误挂在 `cause`。401 / 403 / 5xx / 连不上等其他失败文案不变。后端、worker、依赖、协议、存储键均未动。
+- **测试**：`connection.test.mjs` 新增一项（404/405/501 换文案；401、500、连不上、`4040` 保持原样）。前端 690/690，`npm.cmd --prefix frontend run build` 通过；后端未改，未重跑。未在 Qt 里走查界面，也没有真实 Key 验证。
+- **没做**：没有对 Anthropic 协议回退到 `{根}/models`（Bearer）再试一次，所以这类网关仍读不到列表，只是提示更清楚。若以后要做，改动点在 `harness/worker.mjs`（同源 `fetch` 不受跨域限制影响）。
