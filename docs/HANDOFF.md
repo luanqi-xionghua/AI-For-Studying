@@ -418,3 +418,18 @@ SQLite `settings` 表：`memory.v1.index`、`memory.v1.global`、`memory.v1.doc.
 - **本次改动（仅提示文案）**：`frontend/src/ai/connection.mjs` 新增 `listingFailure(message)`；`listModels` 遇到 `answered 404 / 405 / 501` 时改抛「这个接口没有提供模型列表（/anthropic/v1/models 返回 404），请直接填写模型名称。」，原错误挂在 `cause`。401 / 403 / 5xx / 连不上等其他失败文案不变。后端、worker、依赖、协议、存储键均未动。
 - **测试**：`connection.test.mjs` 新增一项（404/405/501 换文案；401、500、连不上、`4040` 保持原样）。前端 690/690，`npm.cmd --prefix frontend run build` 通过；后端未改，未重跑。未在 Qt 里走查界面，也没有真实 Key 验证。
 - **没做**：没有对 Anthropic 协议回退到 `{根}/models`（Bearer）再试一次，所以这类网关仍读不到列表，只是提示更清楚。若以后要做，改动点在 `harness/worker.mjs`（同源 `fetch` 不受跨域限制影响）。
+
+### 1.3.0 发布（2026-11-29）
+
+- 版本：`backend/__init__.py` 的 `VERSION`、`frontend/package.json`、`frontend/package-lock.json` 统一为 **1.3.0**；tag **`v1.3.0`**（轻量标签，指向发布提交 `13430da`，其下为 `14ccc14` 的提示文案修复）。推送前 `origin/main` 无新提交，直接快进到 `13430da`。
+- 内容：只有上一节的「获取模型列表」404 提示文案；后端、Harness worker、依赖、协议、存储键、数据库 schema（`user_version` 仍为 1）均未动。
+- 验证（本机实跑）：前端 `node --test` **690/690**；`scripts\build-windows.ps1 -Test -Release` 退出码 0（后端 **Ran 109 tests，OK (skipped=1)**，跳过的是需本机 Word / WPS / LibreOffice 的那一项；打包后 EXE 的 `--harness-smoke` / `--smoke` 均 passed → NSIS 安装包 → `dist\release\`）。构建日志 `build/release-1.3.0.log`（不入库）。
+- 发布物（`dist\release\`，已上传 GitHub Release）：
+  | 文件 | 大小（字节） | SHA-256 |
+  |---|---:|---|
+  | `YueqianXingqiong-1.3.0-setup.exe` | 196905352 | `adebd6eb9d5700c087e109404be926de6eab10fb5eda8d1e7d0b7a093d1af9e2` |
+  | `YueqianXingqiong-1.3.0-portable.zip` | 280831598 | `0b2081628bf065aa68e945f5549d1c0b6313f2fa7a12842c7c1b234228b1c1c1` |
+  | `SHA256SUMS.txt` | 201 | `b5bce3fcad6216a636140cd3a64bec474544434e8a02a21f483328d8f2109f7a` |
+- GitHub Release：<https://github.com/luanqi-xionghua/AI-For-Studying/releases/tag/v1.3.0>（非 draft、非 prerelease，title「阅迁星穹 1.3.0」，正文与 `docs/release-notes-1.3.0.md` 一致）。GitHub API 记录的资产 `digest` 与上表一致。
+- 更新器实测：用真实 GitHub API 模拟停在 1.2.9 的客户端调用 `Updates.update_check()`，返回 `version=1.3.0`、`tag=v1.3.0`，选中的 setup 资产 `size` / `sha256` 与上表一致（安装版 `kind=setup`、便携版 `kind=portable`）；停在 1.3.0 时返回 `None`。未实际下载或安装。
+- 未做：没有用真实 Key 在界面里点过「获取模型列表」（预期文案见上一节）；本次未做代码签名（首次运行可能触发 SmartScreen）。
