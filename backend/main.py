@@ -20,6 +20,12 @@ def main():
         action="store_true",
         help="test the AI runtime with a local mock provider",
     )
+    parser.add_argument("--ocr-worker", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--ocr-smoke",
+        action="store_true",
+        help="check the OCR worker in this build",
+    )
     parser.add_argument("--office", nargs=2)
     a = parser.parse_args()
     if a.harness_smoke:
@@ -27,6 +33,14 @@ def main():
         from backend.scripts.harness_smoke import smoke
 
         return asyncio.run(smoke())
+    if a.ocr_worker:
+        from backend.services.ocr_worker import main as ocr_worker
+
+        return ocr_worker()
+    if a.ocr_smoke:
+        from backend.scripts.ocr_smoke import smoke as ocr_smoke
+
+        return ocr_smoke()
     if a.office:
         from backend.services.word import office
 
