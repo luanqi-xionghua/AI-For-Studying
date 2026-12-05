@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 阅读器内的扫描版 OCR 提示条与批量进度 chip（仅在无文字页或批量进行中展示）。 */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import AppIcon from '../ui/AppIcon.vue'
 import type { OcrPage, OcrStatus } from '../../ocr/types.ts'
 import type { OcrBatchProgress } from '../../ocr/state.ts'
@@ -17,7 +17,9 @@ const props = withDefaults(defineProps<{
   batch: OcrBatchProgress | null
   copied?: boolean
   showVision?: boolean
-}>(), { copied: false, showVision: false })
+  visionBusy?: boolean
+  visionError?: string
+}>(), { copied: false, showVision: false, visionBusy: false, visionError: '' })
 
 const emit = defineEmits<{
   recognize: []
@@ -28,11 +30,17 @@ const emit = defineEmits<{
   copy: []
   'open-lang': []
   vision: []
+  'cancel-vision': []
 }>()
 
 const guideOpen = ref(false)
 const chipCollapsed = ref(false)
 const confirmLarge = ref(false)
+const confirmVision = ref(false)
+
+watch(() => props.page, () => {
+  confirmVision.value = false
+})
 
 const isBatchActive = computed(() => Boolean(props.batch?.running))
 const etaText = computed(() => {
@@ -98,21 +106,11 @@ function requestBatch() {
         <span class="ocr-text">加密 PDF 暂不支持识别。</span>
       </template>
 
-      <template v-else-if="status && !status.available && status.reason !== 'OCR_NO_LANGUAGE'">
-        <AppIcon name="doc" :size="14" />
-        <span class="ocr-text">本机无法使用系统文字识别。</span>
-      </template>
-
-      <template v-else-if="status && !status.available && status.reason === 'OCR_NO_LANGUAGE'">
-        <AppIcon name="settings" :size="14" />
-        <span class="ocr-text">未找到中文文字识别组件，中文将无法识别。</span>
+      <template v-else-if="visionBusy">
+        <span class="ocr-dot" aria-hidden="true" />
+        <span class="ocr-text">正在用 AI 识图识别第 {{ page }} 页…</span>
         <div class="ocr-actions">
-          <button type="button" class="ocr-btn ocr-primary" @click="emit('open-lang')">
-            <AppIcon name="external" :size="13" />打开 Windows 语言设置
-          </button>
-          <button type="button" class="ocr-btn" @click="guideOpen = !guideOpen">
-            {{ guideOpen ? '收起说明' : '了解如何添加' }}
-          </button>
+          <button type="button" class="ocr-btn" @click="emit('cancel-vision')">取消</button>
         </div>
       </template>
 
@@ -127,7 +125,8 @@ function requestBatch() {
       <template v-else-if="ocrPage?.status === 'ok'">
         <AppIcon name="type" :size="14" />
         <span class="ocr-text">
-          {{ ocrPage.lowQuality ? '识别质量较低：页面模糊或为手写' : '本页文字来自本机识别（可能有错字）' }}
+          <template v-if="ocrPage.engine === 'vision'">本页已由 AI 识图高精度识别（可用于复制、问答与模拟测试）</template>
+          <template v-else>{{ ocrPage.lowQuality ? '识别质量较低：页面模糊或为手写' : '本页文字来自本机识别（可能有错字）' }}</template>
         </span>
         <div class="ocr-actions">
           <button type="button" class="ocr-btn" @click="emit('copy')">
@@ -139,7 +138,33 @@ function requestBatch() {
           <button v-if="!isBatchActive && totalPages > 1" type="button" class="ocr-btn" @click="requestBatch">
             {{ batch?.phase === 'cancelled' && !batch.running ? '继续识别全书' : '识别全书' }}
           </button>
-          <button v-if="showVision" type="button" class="ocr-btn ocr-primary" @click="emit('vision')">
+          <button v-if="showVision" type="button" class="ocr-btn ocr-primary" @click="confirmVision = true">
+            <AppIcon name="sparkle" :size="13" />{{ ocrPage.engine === 'vision' ? '重新 AI 识图' : '高精度识别（AI）' }}
+          </button>
+        </div>
+      </template>
+
+      <template v-else-if="status && !status.available && status.reason !== 'OCR_NO_LANGUAGE'">
+        <AppIcon name="doc" :size="14" />
+        <span class="ocr-text">本机无法使用系统文字识别。</span>
+        <div v-if="showVision" class="ocr-actions">
+          <button type="button" class="ocr-btn ocr-primary" @click="confirmVision = true">
+            <AppIcon name="sparkle" :size="13" />高精度识别（AI）
+          </button>
+        </div>
+      </template>
+
+      <template v-else-if="status && !status.available && status.reason === 'OCR_NO_LANGUAGE'">
+        <AppIcon name="settings" :size="14" />
+        <span class="ocr-text">未找到中文文字识别组件，中文将无法识别。</span>
+        <div class="ocr-actions">
+          <button type="button" class="ocr-btn ocr-primary" @click="emit('open-lang')">
+            <AppIcon name="external" :size="13" />打开 Windows 语言设置
+          </button>
+          <button type="button" class="ocr-btn" @click="guideOpen = !guideOpen">
+            {{ guideOpen ? '收起说明' : '了解如何添加' }}
+          </button>
+          <button v-if="showVision" type="button" class="ocr-btn" @click="confirmVision = true">
             <AppIcon name="sparkle" :size="13" />高精度识别（AI）
           </button>
         </div>
@@ -152,6 +177,9 @@ function requestBatch() {
           <button type="button" class="ocr-btn" @click="emit('rerun')">
             <AppIcon name="retry" :size="13" />重新识别
           </button>
+          <button v-if="showVision" type="button" class="ocr-btn ocr-primary" @click="confirmVision = true">
+            <AppIcon name="sparkle" :size="13" />高精度识别（AI）
+          </button>
         </div>
       </template>
 
@@ -161,6 +189,9 @@ function requestBatch() {
         <div class="ocr-actions">
           <button type="button" class="ocr-btn ocr-primary" @click="emit('rerun')">
             <AppIcon name="retry" :size="13" />重试本页
+          </button>
+          <button v-if="showVision" type="button" class="ocr-btn" @click="confirmVision = true">
+            <AppIcon name="sparkle" :size="13" />高精度识别（AI）
           </button>
         </div>
       </template>
@@ -176,6 +207,9 @@ function requestBatch() {
           <button v-if="!isBatchActive" type="button" class="ocr-btn" @click="requestBatch">
             {{ batchBtnLabel }}
           </button>
+          <button v-if="showVision" type="button" class="ocr-btn" @click="confirmVision = true">
+            <AppIcon name="sparkle" :size="13" />高精度识别（AI）
+          </button>
           <template v-if="missingZhHans">
             <button type="button" class="ocr-btn" @click="emit('open-lang')">打开 Windows 语言设置</button>
             <button type="button" class="ocr-btn" @click="guideOpen = !guideOpen">
@@ -184,6 +218,19 @@ function requestBatch() {
           </template>
         </div>
       </template>
+    </div>
+
+    <!-- AI 识图隐私与费用确认（路线 C） -->
+    <div v-if="confirmVision && !visionBusy" class="ocr-guide">
+      <p>将把第 {{ page }} 页渲染为图片发送给当前所选 AI 模型进行高精度识别（按模型计费），识别结果仅保存在本机缓存。确认发送？</p>
+      <div class="ocr-actions">
+        <button type="button" class="ocr-btn ocr-primary" @click="confirmVision = false; emit('vision')">确认发送</button>
+        <button type="button" class="ocr-btn" @click="confirmVision = false">取消</button>
+      </div>
+    </div>
+
+    <div v-if="visionError" class="ocr-guide">
+      <p>{{ visionError }}</p>
     </div>
 
     <!-- > 500 页大书全书识别二次确认 -->

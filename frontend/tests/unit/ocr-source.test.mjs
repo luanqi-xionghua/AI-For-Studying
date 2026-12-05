@@ -129,3 +129,54 @@ test('ocr-source: textContentFor emits single chunk with kaizhi-ocr style and co
   assert.equal(chunks[0].items[1].fontName, OCR_FONT)
   assert.equal(src.textOf(3), '合成文字层')
 })
+
+test('ocr-source: 路线 C vision 优先用于 cached()/textOf()，透明文字层 textContentFor 仍严格使用 winrt', async () => {
+  const winrtPage = okPage(5, '本机粗识别')
+  const visionPage = {
+    ...okPage(5, 'AI 高精度转写\n带公式 $E=mc^2$'),
+    engine: 'vision',
+    lang: 'vision',
+    lines: [{ x0: 0, y0: 0, x1: 1, y1: 1, text: 'AI 高精度转写 带公式 $E=mc^2$' }],
+  }
+  const client = {
+    async page(_docId, page) { return page === 5 ? winrtPage : okPage(page) },
+    async pages() { return { pages: [visionPage, winrtPage], next: 6 } },
+    async putText(_docId, page, text) {
+      return { ...visionPage, page, text, lines: [{ x0: 0, y0: 0, x1: 1, y1: 1, text }] }
+    },
+  }
+  const src = createOcrSource({
+    client,
+    docId: 'doc-1',
+    prefs: () => defaultOcrPrefs(),
+    available: () => true,
+    now: () => 2000,
+  })
+
+  // 从后端拉取双引擎结果：cached() / peek() / textOf() 优先返回 vision
+  const hit = await src.cached(5)
+  assert.equal(hit?.engine, 'vision')
+  assert.equal(src.peek(5)?.engine, 'vision')
+  assert.equal(src.textOf(5), 'AI 高精度转写\n带公式 $E=mc^2$')
+  // 覆盖层严格取 winrt（有行框坐标）
+  assert.equal(src.peekOverlay(5)?.engine, 'winrt')
+
+  const fakePdfPage = {
+    pageNumber: 5,
+    getViewport: () => ({ width: 595, height: 842, transform: [1, 0, 0, -1, 0, 842] }),
+    getTextContent: async () => ({ items: [], styles: {} }),
+  }
+  const reader = src.textContentFor(fakePdfPage).getReader()
+  const { value } = await reader.read()
+  assert.equal(value.items.length, 1)
+  assert.equal(value.items[0].str, '本机粗识别')
+
+  // saveVisionText 更新内存缓存并通知订阅者，不破坏 winrt 覆盖层
+  const updated = []
+  src.onUpdate(p => updated.push(p))
+  const saved = await src.saveVisionText(5, '二次高精度修正结果')
+  assert.equal(saved?.engine, 'vision')
+  assert.equal(src.textOf(5), '二次高精度修正结果')
+  assert.equal(src.peekOverlay(5)?.text, '本机粗识别')
+  assert.deepEqual(updated, [5])
+})

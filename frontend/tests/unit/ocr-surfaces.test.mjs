@@ -78,4 +78,6 @@ test('ocr surfaces: ai-context.mjs 对临时文档（descriptor.read）不附加
   assert.ok(app.includes('ocrApi.search'), 'App.vue refresh() 必须合并 ocrApi.search')
   assert.ok(app.includes('识别文字命中'), 'App.vue 文档卡片必须显示识别文字命中页码标签')
   assert.ok(app.includes('allDocuments'), 'App.vue 必须维护 allDocuments 用于补全仅 OCR 命中的文档')
+  const usage = source('ai/usage.ts')
+  assert.ok(usage.includes("'ocr'") && usage.includes('识图 OCR'), 'ai/usage.ts 必须登记 ocr 用量分类')
 })

@@ -118,6 +118,7 @@ export type OcrClient = {
   probe(docId: string, refresh?: boolean): Promise<OcrProbe>
   page(docId: string, page: number, opts?: { lang?: string; force?: boolean }): Promise<OcrPage>
   pages(docId: string, opts?: { fromPage?: number; limit?: number; lang?: string; textOnly?: boolean }): Promise<{ pages: OcrPage[]; next: number }>
+  putText(docId: string, page: number, text: string): Promise<OcrPage>
   batch(
     docId: string,
     opts: { pages?: 'textless' | 'all' | [number, number][]; lang?: string; cpu?: 'low' | 'normal' },

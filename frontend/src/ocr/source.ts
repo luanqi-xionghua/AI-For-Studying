@@ -14,7 +14,7 @@ export type PdfPageLike = {
 }
 
 export type OcrSourceDeps = {
-  client: Pick<OcrClient, 'page' | 'pages'>
+  client: Pick<OcrClient, 'page' | 'pages'> & Partial<Pick<OcrClient, 'putText'>>
   docId: string
   prefs(): OcrPrefs
   available(): boolean
@@ -23,7 +23,8 @@ export type OcrSourceDeps = {
 }
 
 type CacheEntry = {
-  page: OcrPage
+  winrt: OcrPage | null
+  vision: OcrPage | null
   at: number
 }
 
@@ -37,8 +38,16 @@ export function createOcrSource(deps: OcrSourceDeps) {
   let disposed = false
 
   function put(pageNum: number, data: OcrPage): void {
+    const prev = cache.get(pageNum)
+    const next: CacheEntry = {
+      winrt: prev?.winrt ?? null,
+      vision: prev?.vision ?? null,
+      at: deps.now(),
+    }
+    if (data.engine === 'vision') next.vision = data
+    else next.winrt = data
     cache.delete(pageNum)
-    cache.set(pageNum, { page: data, at: deps.now() })
+    cache.set(pageNum, next)
     while (cache.size > maxEntries) {
       const oldest = cache.keys().next().value
       if (oldest === undefined) break
@@ -52,18 +61,32 @@ export function createOcrSource(deps: OcrSourceDeps) {
     }
   }
 
-  function peek(page: number): OcrPage | null {
+  function touchEntry(page: number): CacheEntry | null {
     const hit = cache.get(page)
     if (!hit) return null
-    // 命中 LRU 刷新访问序
     cache.delete(page)
     cache.set(page, hit)
-    return hit.page
+    return hit
+  }
+
+  /** 读取当前页最佳识别结果（AI / 复制 / 提示条优先使用高精度 vision，其次 winrt）。 */
+  function peek(page: number): OcrPage | null {
+    const hit = touchEntry(page)
+    if (!hit) return null
+    if (hit.vision?.status === 'ok') return hit.vision
+    return hit.winrt ?? hit.vision ?? null
+  }
+
+  /** 读取用于阅读器透明文字层覆盖的识别结果（严格只用带行框坐标的 winrt）。 */
+  function peekOverlay(page: number): OcrPage | null {
+    const hit = touchEntry(page)
+    if (!hit) return null
+    return hit.winrt?.status === 'ok' ? hit.winrt : null
   }
 
   function isFreshFailed(page: number): boolean {
     const hit = cache.get(page)
-    if (!hit || hit.page.status !== 'failed') return false
+    if (!hit || hit.winrt?.status !== 'failed') return false
     return deps.now() - hit.at < OCR_LIMITS.autoRetryMs
   }
 
@@ -78,12 +101,22 @@ export function createOcrSource(deps: OcrSourceDeps) {
         lang: deps.prefs().lang,
       })
       if (disposed) return null
-      const found = (res.pages || []).find(item => item.page === page) || null
-      if (found) put(page, found)
-      return found
+      for (const item of res.pages || []) {
+        if (item.page === page) put(page, item)
+      }
+      return peek(page)
     } catch {
       return null
     }
+  }
+
+  async function saveVisionText(page: number, text: string): Promise<OcrPage | null> {
+    if (disposed || !deps.client.putText) return null
+    const saved = await deps.client.putText(deps.docId, page, text)
+    if (disposed) return null
+    put(page, saved)
+    notify(page)
+    return saved
   }
 
   async function recognize(
@@ -94,9 +127,10 @@ export function createOcrSource(deps: OcrSourceDeps) {
     if (disposed || !deps.available() || signal?.aborted) return null
     const force = Boolean(opts?.force)
     if (!force) {
-      const local = peek(page)
-      if (local && (local.status === 'ok' || local.status === 'empty')) return local
-      if (isFreshFailed(page)) return local
+      const entry = touchEntry(page)
+      const localWinrt = entry?.winrt ?? null
+      if (localWinrt && (localWinrt.status === 'ok' || localWinrt.status === 'empty')) return peek(page)
+      if (isFreshFailed(page)) return localWinrt
     }
     const existing = inflight.get(page)
     if (existing) return existing
@@ -168,8 +202,9 @@ export function createOcrSource(deps: OcrSourceDeps) {
     real: TextItemLike[],
     viewport: ViewportLike,
   ): Promise<{ items: TextItemLike[]; substituted: boolean }> {
-    const ocr = await cached(page)
-    return compose(real, ocr, viewport)
+    await cached(page)
+    // Ctrl+F 高亮下标必须与 TextLayer 覆盖层一致，故同样只采用带行框的 winrt 结果
+    return compose(real, peekOverlay(page), viewport)
   }
 
   function textContentFor(
@@ -203,7 +238,7 @@ export function createOcrSource(deps: OcrSourceDeps) {
             if (content?.styles) Object.assign(styles, content.styles)
           }
           const realChars = visibleChars(items)
-          const hit = peek(pdfPage.pageNumber)
+          const hit = peekOverlay(pdfPage.pageNumber)
           const merged = compose(items, hit, pdfPage.getViewport({ scale: 1 }))
           onInspect?.({ realChars, substituted: merged.substituted })
           controller.enqueue({
@@ -251,9 +286,11 @@ export function createOcrSource(deps: OcrSourceDeps) {
 
   return {
     peek,
+    peekOverlay,
     cached,
     reloadCached,
     recognize,
+    saveVisionText,
     prefetch,
     augment,
     textContentFor,

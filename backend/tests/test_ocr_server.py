@@ -78,6 +78,24 @@ class OcrServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status2, 200)
         self.assertEqual(cleared["cleared"], "all")
 
+    async def test_ocr_put_text_whitelisted_and_guarded(self):
+        # 无 token 被拒
+        no_tok, _ = await self.call("ocr_put_text", {"docId": "doc-1", "page": 1, "text": "hi"}, headers={"Origin": self.service.origin})
+        self.assertEqual(no_tok, 403)
+
+        pdf = self.root / "vision.pdf"
+        pdf.write_bytes(b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n")
+        (doc,) = self.service.lib.import_documents([str(pdf)])
+
+        status, body = await self.call("ocr_put_text", {"docId": doc["id"], "page": 1, "text": "高精度公式：E = mc^2"})
+        self.assertEqual(status, 200)
+        self.assertEqual(body["engine"], "vision")
+        self.assertEqual(body["status"], "ok")
+
+        status_s, hits = await self.call("ocr_search", {"query": "高精度公式"})
+        self.assertEqual(status_s, 200)
+        self.assertEqual(hits, [{"docId": doc["id"], "pages": [1], "hits": 1}])
+
     async def test_clear_and_close_propagate_to_ocr(self):
         with patch.object(self.service.ocr, "ocr_cancel", new=AsyncMock(return_value=True)) as cancel_mock:
             await self.service.clear()

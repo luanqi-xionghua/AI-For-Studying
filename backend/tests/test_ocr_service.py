@@ -393,6 +393,46 @@ class OcrServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ctx.exception.code, "OCR_WORKER")
         self.assertEqual(len(self.workers), spawned_before)
 
+    async def test_ocr_put_text_vision_storage_search_and_validation(self):
+        svc = self.make_service(self.default_handler())
+        # 先跑一次本机 winrt 识别第 1 页
+        winrt_res = await svc.ocr_page("doc-1", 1)
+        self.assertEqual(winrt_res["engine"], "winrt")
+
+        # 再写入 AI 识图高精度结果（不启动 worker）
+        spawned_before = len(self.workers)
+        vision_res = await svc.ocr_put_text("doc-1", 1, "定理 1（拉格朗日中值定理）：\n存在 ξ ∈ (a, b) 使得 f'(ξ) = (f(b)-f(a))/(b-a)")
+        self.assertEqual(len(self.workers), spawned_before)
+        self.assertEqual(vision_res["engine"], "vision")
+        self.assertEqual(vision_res["lang"], "vision")
+        self.assertEqual(vision_res["status"], "ok")
+        self.assertEqual(len(vision_res["lines"]), 1)
+        self.assertEqual(vision_res["lines"][0][:4], [0.0, 0.0, 1.0, 1.0])
+        self.assertIn("\n", vision_res["text"])
+
+        # ocr_pages 同时返回 vision 与 winrt（且 vision 在前）
+        fetched = await svc.ocr_pages("doc-1", fromPage=1, limit=1, lang="zh-Hans-CN")
+        engines = [p["engine"] for p in fetched["pages"]]
+        self.assertEqual(engines, ["vision", "winrt"])
+
+        # ocr_search 可命中 AI 识图写入的文本
+        hits = await svc.ocr_search("拉格朗日中值定理")
+        self.assertEqual(hits, [{"docId": "doc-1", "pages": [1], "hits": 1}])
+
+        # 超过 20,000 字 / 空文本 / 非 PDF / 越界页码均被拒
+        with self.assertRaises(OcrError) as ctx_len:
+            await svc.ocr_put_text("doc-1", 1, "字" * 20_001)
+        self.assertEqual(ctx_len.exception.code, "OCR_WORKER")
+        with self.assertRaises(OcrError) as ctx_empty:
+            await svc.ocr_put_text("doc-1", 1, "   \n\t  ")
+        self.assertEqual(ctx_empty.exception.code, "OCR_WORKER")
+        with self.assertRaises(OcrError) as ctx_kind:
+            await svc.ocr_put_text("doc-word", 1, "正文")
+        self.assertEqual(ctx_kind.exception.code, "OCR_NOT_PDF")
+        with self.assertRaises(OcrError) as ctx_page:
+            await svc.ocr_put_text("doc-1", 0, "正文")
+        self.assertEqual(ctx_page.exception.code, "OCR_PAGE_RANGE")
+
 
 if __name__ == "__main__":
     unittest.main()

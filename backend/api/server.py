@@ -28,7 +28,7 @@ MATERIAL = {"material_status", "material_sync", "material_cancel",
             "material_search", "material_open", "material_clear"}
 EXAM = {"exam_export"}
 OCR = {
-    "ocr_status", "ocr_probe", "ocr_page", "ocr_pages", "ocr_batch",
+    "ocr_status", "ocr_probe", "ocr_page", "ocr_pages", "ocr_put_text", "ocr_batch",
     "ocr_cancel", "ocr_clear", "ocr_search", "ocr_open_language_settings",
 }
 # 页面上报的错误种类（见 frontend/src/ui/error-log.ts）；其余一律记成 other。

@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -28,6 +29,7 @@ from .ocr_core import (
     KEY_PATTERN,
     LOW_QUALITY,
     MAX_DB_BYTES,
+    MAX_PAGE_CHARS,
     MAX_PIXELS,
     MAX_SIDE,
     MESSAGES,
@@ -606,14 +608,15 @@ class Ocr:
             cx = self._open_db_locked()
             if lang and lang != "auto":
                 rows = cx.execute(
-                    "SELECT * FROM pages WHERE doc_id=? AND fp=? AND rev=? AND page BETWEEN ? AND ? AND lang=? "
-                    "ORDER BY page ASC, CASE WHEN engine='vision' THEN 0 ELSE 1 END",
+                    "SELECT * FROM pages WHERE doc_id=? AND fp=? AND rev=? AND page BETWEEN ? AND ? "
+                    "AND (engine='vision' OR lang=?) "
+                    "ORDER BY page ASC, CASE WHEN engine='vision' THEN 0 ELSE 1 END, created_at DESC",
                     (doc_id, fp, ENGINE_REV, from_page, end_page, lang),
                 ).fetchall()
             else:
                 rows = cx.execute(
                     "SELECT * FROM pages WHERE doc_id=? AND fp=? AND rev=? AND page BETWEEN ? AND ? "
-                    "ORDER BY page ASC, CASE WHEN engine='winrt' THEN 0 ELSE 1 END, created_at DESC",
+                    "ORDER BY page ASC, CASE WHEN engine='vision' THEN 0 ELSE 1 END, created_at DESC",
                     (doc_id, fp, ENGINE_REV, from_page, end_page),
                 ).fetchall()
         seen: set[tuple[int, str]] = set()
@@ -907,6 +910,40 @@ class Ocr:
             target_lang = select_language(self.hello["languages"], "auto")
         pages = await asyncio.to_thread(self._read_pages_sync, docId, fp, fromPage, limit, target_lang, bool(textOnly))
         return {"pages": pages, "next": fromPage + limit}
+
+    async def ocr_put_text(self, docId: str, page: int, text: str) -> dict:
+        """写入 AI 识图高精度识别结果（路线 C）：engine 固定 'vision'，单块 lines 经 validate_lines 校验。"""
+        if isinstance(page, bool) or not isinstance(page, int) or page < 1 or page > 100_000:
+            raise OcrError("OCR_PAGE_RANGE")
+        if not isinstance(text, str):
+            raise OcrError("OCR_WORKER")
+        cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", text.replace("\r\n", "\n").replace("\r", "\n")).strip()
+        if not cleaned or len(cleaned) > MAX_PAGE_CHARS:
+            raise OcrError("OCR_WORKER")
+        lines = validate_lines([[0.0, 0.0, 1.0, 1.0, cleaned]], max_line_chars=MAX_PAGE_CHARS)
+        if not lines:
+            raise OcrError("OCR_WORKER")
+        _path, fp = await asyncio.to_thread(self._resolve_sync, docId)
+        chars = len("".join(cleaned.split()))
+        stored = await asyncio.to_thread(
+            self._write_page_sync,
+            doc_id=docId,
+            page=page,
+            engine="vision",
+            lang="vision",
+            fp=fp,
+            status="ok",
+            width=0,
+            height=0,
+            chars=chars,
+            q=1.0,
+            lines=lines,
+            text=cleaned,
+            error="",
+            took_ms=0,
+        )
+        await asyncio.to_thread(self._enforce_db_limit_sync)
+        return stored
 
     async def ocr_batch(
         self,

@@ -76,6 +76,11 @@ export const ocrClient: OcrClient = {
     }
   },
 
+  async putText(docId, page, text) {
+    const raw = await invoke<RawOcrPage>('ocr_put_text', { docId, page, text })
+    return unpackPage(raw)
+  },
+
   batch(docId, opts = {}, onProgress) {
     const payload: Record<string, unknown> = {
       docId,
