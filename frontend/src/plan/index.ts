@@ -8,6 +8,7 @@ import { loadAiSettings } from '../ai/settings.mjs'
 import { createPlanAi } from '../ai/plan.ts'
 import { reportSaveFailure, clearSaveFailure } from '../ui/save-errors.ts'
 import { joinStorageGate } from '../shared/storage-gate.ts'
+import { ensureOcrStatus, isOcrAvailable, ocr } from '../ocr/index.ts'
 import type { PlanDocInput, PlanUiPrefs } from './types.ts'
 import { PLAN_UI_KEY } from './types.ts'
 import { createPlanStore } from './storage.ts'
@@ -41,6 +42,12 @@ export const planState = createPlanState({
       return mod.loadDocumentMemory(docId)
     },
     getSetting: key => library.getSetting(key),
+    probe: async docId => {
+      const status = await ensureOcrStatus(false)
+      if (!status?.available) return null
+      const res = await ocr.probe(docId)
+      return res?.verdict ?? null
+    },
   },
   ai: createPlanAi({
     complete: options => import('../ai/complete.ts').then(mod => mod.complete(options)),
@@ -49,7 +56,7 @@ export const planState = createPlanState({
   }),
   now: () => Date.now(),
   uuid: () => crypto.randomUUID(),
-  ocrEnabled: () => false,
+  ocrEnabled: () => isOcrAvailable(),
 })
 
 joinStorageGate({

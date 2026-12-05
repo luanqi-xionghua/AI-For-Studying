@@ -17,6 +17,11 @@ import { usePdfInk } from '../../reader/ink/use-ink'
 import { useHorizontalScroll } from '../../reader/hscroll'
 import InkButton from './ink/InkButton.vue'
 import InkPalette from './ink/InkPalette.vue'
+import OcrBanner from './OcrBanner.vue'
+import { OCR_LIMITS, type OcrPage } from '../../ocr/types.ts'
+import { visibleChars } from '../../ocr/probe.ts'
+import type { OcrSource } from '../../ocr/source.ts'
+import { ensureOcrStatus, ocr, ocrSourceFor, ocrState } from '../../ocr/index.ts'
 
 const props = withDefaults(defineProps<{
   data: Uint8Array
@@ -33,7 +38,9 @@ const props = withDefaults(defineProps<{
   coverAlone?: boolean
   /** 这份文档开了「右键拖动截图」：按住右键拖出一块区域交给阅读助手（给没有文字层的扫描版用）。 */
   rightCapture?: boolean
-}>(), { pageLayout: 'single', coverAlone: false, rightCapture: false, initialPage: 1, sidebarFitEnabled: true, initialZoom: 'fit', zoomStep: .1, fitRequest: 0 })
+  /** 启用扫描版 PDF 按需本机文字识别（仅文档库 PDF 传 true；Word 与临时文档不启用）。 */
+  ocrEnabled?: boolean
+}>(), { pageLayout: 'single', coverAlone: false, rightCapture: false, ocrEnabled: false, initialPage: 1, sidebarFitEnabled: true, initialZoom: 'fit', zoomStep: .1, fitRequest: 0 })
 const emit = defineEmits<{
   ready: [value: { pdf: any; page: number }]
   progress: [value: { page: number; pageCount: number; progress: number }]
@@ -93,6 +100,159 @@ let searchComplete = false
 let searchNavigation = 0
 let searchDesiredIndex = props.initialView?.search?.current ?? 0
 let restoringSearch = !!props.initialView?.search?.query
+
+// ---- 扫描版按需 OCR 状态（仅文档库 PDF 启用；OCR 替身页严禁写入 indexedText） ----
+let ocrSource: OcrSource | null = null
+let ocrUnsub: (() => void) | undefined
+let ocrAutoTimer: ReturnType<typeof setTimeout> | undefined
+let ocrPageController: AbortController | undefined
+let ocrCopyTimer: ReturnType<typeof setTimeout> | undefined
+const ocrRealChars = new Map<number, number>()
+const ocrSubstitutedPages = new Set<number>()
+const ocrBlankPages = new Set<number>()
+const ocrTextless = ref(false)
+const ocrBlank = ref(false)
+const ocrEncrypted = ref(false)
+const ocrRecognizing = ref(false)
+const ocrCopied = ref(false)
+const ocrCurrentPage = ref<OcrPage | null>(null)
+const ocrDocBatch = computed(() =>
+  props.documentId && ocrState.batch?.docId === props.documentId ? ocrState.batch : null,
+)
+
+function stopOcrTimers() {
+  clearTimeout(ocrAutoTimer); ocrAutoTimer = undefined
+  ocrPageController?.abort(); ocrPageController = undefined
+  ocrRecognizing.value = false
+}
+
+function sampleCanvasBlank(canvas: HTMLCanvasElement | undefined): boolean {
+  if (!canvas || canvas.width <= 0 || canvas.height <= 0) return false
+  try {
+    const probe = document.createElement('canvas')
+    probe.width = 32; probe.height = 32
+    const ctx = probe.getContext('2d', { willReadFrequently: true })
+    if (!ctx) return false
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, 32, 32)
+    ctx.drawImage(canvas, 0, 0, 32, 32)
+    const pixels = ctx.getImageData(0, 0, 32, 32).data
+    let ink = 0
+    const totalPx = 32 * 32
+    for (let i = 0; i < pixels.length; i += 4) {
+      const lum = 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2]
+      if (lum < 200) ink++
+    }
+    return ink / totalPx < OCR_LIMITS.blankInk
+  } catch {
+    return false
+  }
+}
+
+async function recognizePageNow(pageNum: number, force = false) {
+  if (!props.ocrEnabled || !ocrSource || !active || ocrEncrypted.value) return
+  if (ocrState.status && !ocrState.status.available) return
+  stopOcrTimers()
+  const controller = ocrPageController = new AbortController()
+  const current = epoch
+  ocrRecognizing.value = true
+  try {
+    const result = await ocrSource.recognize(pageNum, controller.signal, { force })
+    if (controller.signal.aborted || !active || current !== epoch) return
+    if (pageNum === page.value) ocrCurrentPage.value = result
+  } finally {
+    if (ocrPageController === controller) {
+      ocrPageController = undefined
+      ocrRecognizing.value = false
+    }
+  }
+}
+
+function syncOcrForCurrentPage(view?: any) {
+  if (!props.ocrEnabled || !props.documentId) {
+    ocrTextless.value = false; ocrBlank.value = false; ocrCurrentPage.value = null
+    return
+  }
+  const p = page.value
+  const chars = ocrRealChars.get(p)
+  if (chars === undefined) {
+    ocrTextless.value = false; ocrBlank.value = false; ocrCurrentPage.value = ocrSource?.peek(p) ?? null
+    return
+  }
+  const isTextless = chars <= OCR_LIMITS.textlessMaxChars
+  ocrTextless.value = isTextless
+  if (!isTextless) {
+    ocrBlank.value = false
+    ocrCurrentPage.value = null
+    clearTimeout(ocrAutoTimer); ocrAutoTimer = undefined
+    return
+  }
+  if (!ocrBlankPages.has(p) && view?.canvas && sampleCanvasBlank(view.canvas)) {
+    ocrBlankPages.add(p)
+  }
+  const probeBlank = Boolean(ocrState.probes[props.documentId]?.blank?.includes(p))
+  const isBlank = probeBlank || ocrBlankPages.has(p)
+  ocrBlank.value = isBlank
+  const hit = ocrSource?.peek(p) ?? null
+  ocrCurrentPage.value = hit
+  if (isBlank || ocrEncrypted.value) return
+
+  const current = epoch
+  if (!hit && ocrSource) {
+    void ocrSource.cached(p).then(cachedHit => {
+      if (!active || current !== epoch || page.value !== p) return
+      if (cachedHit) {
+        ocrCurrentPage.value = cachedHit
+        if (cachedHit.status === 'ok') void viewer?.refreshText?.(p)
+        return
+      }
+      if (!ocrState.prefs.autoPage || ocrState.status?.available !== true) return
+      clearTimeout(ocrAutoTimer)
+      ocrAutoTimer = setTimeout(() => {
+        if (!active || current !== epoch || page.value !== p) return
+        if (!ocrState.prefs.autoPage || ocrState.status?.available !== true) return
+        if (ocrSource?.peek(p)) return
+        void recognizePageNow(p, false)
+      }, 600)
+    })
+  }
+}
+
+async function ocrCopyPage(): Promise<boolean> {
+  const text = ocrSource?.textOf(page.value) || ''
+  if (!text) return false
+  try {
+    await navigator.clipboard.writeText(text)
+  } catch {
+    return false
+  }
+  ocrCopied.value = true
+  clearTimeout(ocrCopyTimer)
+  ocrCopyTimer = setTimeout(() => { ocrCopied.value = false }, 1800)
+  return true
+}
+
+function hasOcrText(): boolean {
+  return Boolean(ocrSource?.textOf(page.value))
+}
+
+async function startOcrBatch() {
+  if (!props.ocrEnabled || !props.documentId) return
+  try {
+    await ocr.startBatch(props.documentId, 'textless')
+  } catch (err: any) {
+    emit('error', err?.message || '全书识别未能启动。')
+  }
+}
+
+async function cancelOcrBatch() {
+  if (!props.documentId) return
+  await ocr.cancelBatch(props.documentId)
+}
+
+async function openOcrLanguageSettings() {
+  try { await ocr.openLanguageSettings() } catch { /* 系统设置打开失败静默忽略 */ }
+}
 
 function removeSearchHighlights() { container.value?.querySelectorAll('.pdf-search-highlights').forEach(node => node.remove()) }
 function highlightSearch(view: any) {
@@ -167,8 +327,11 @@ async function runSearch() {
   const controller = searchController = new AbortController(), document = pdf, current = epoch
   searchBusy.value = true; searchStatus.value = '正在搜索文档…'
   try {
+    if (ocrSource && total.value > 0) await ocrSource.prefetch(1, total.value)
+    if (controller.signal.aborted || !active || document !== pdf || current !== epoch) return
     const result = await scanPdfMatches(document, searchQuery.value, {
       signal: controller.signal, startPage: searchedPages + 1, limit: Math.max(0, 10000 - searchMatches.value.length),
+      augment: ocrSource ? (n: number, items: any[], p: any) => ocrSource!.augment(n, items, p.getViewport({ scale: 1 })) : undefined,
       onPage(number: number, matches: Omit<SearchMatch, 'page'>[]) {
         if (controller.signal.aborted || !active || document !== pdf || current !== epoch) return
         searchedPages = number
@@ -185,7 +348,13 @@ async function runSearch() {
     })
     if (controller.signal.aborted || !active || document !== pdf || current !== epoch) return
     searchComplete = true; searchBusy.value = false
-    searchStatus.value = result.limited ? '仅显示前 10000 处匹配' : searchMatches.value.length ? '' : '没有找到匹配文字；扫描版 PDF 需要文字层。'
+    searchStatus.value = result.limited
+      ? '仅显示前 10000 处匹配'
+      : searchMatches.value.length
+        ? ''
+        : (props.ocrEnabled && ocrState.status?.available
+          ? '没有找到匹配文字；扫描页需识别后才可搜索，可点击上方「识别全书」。'
+          : '没有找到匹配文字；扫描版 PDF 需要文字层。')
     if (searchCurrent.value < 0 && searchMatches.value.length) {
       const index = Math.min(searchDesiredIndex, searchMatches.value.length - 1)
       if (restoringSearch) { searchCurrent.value = index; highlightRenderedSearch() }
@@ -539,7 +708,11 @@ function selectedText() {
   if (text) emit('selection', { text, page: selectedPage })
 }
 async function load() {
-  stopSearch(); searchedPages = 0; searchComplete = false; searchMatches.value = []; searchCurrent.value = -1; removeSearchHighlights()
+  stopSearch(); stopOcrTimers(); searchedPages = 0; searchComplete = false; searchMatches.value = []; searchCurrent.value = -1; removeSearchHighlights()
+  ocrRealChars.clear(); ocrSubstitutedPages.clear(); ocrBlankPages.clear()
+  ocrTextless.value = false; ocrBlank.value = false; ocrCurrentPage.value = null
+  ocrEncrypted.value = Boolean(documentPassword(props.documentId))
+  ocrUnsub?.(); ocrUnsub = undefined; ocrSource = null
   const current = ++epoch
   const restorePage = props.initialView?.page || props.initialPage
   loading.value = true; error.value = ''; indexedText.clear(); indexedCharacters = 0; outline.value = []
@@ -548,9 +721,23 @@ async function load() {
   viewer?.reset()
   await task?.destroy()
   pdf = null
+  if (props.ocrEnabled && props.documentId) {
+    void ensureOcrStatus(false)
+    const src = await ocrSourceFor(props.documentId)
+    if (epoch !== current) return
+    ocrSource = src
+    if (ocrSource) {
+      ocrUnsub = ocrSource.onUpdate(updatedPage => {
+        if (epoch !== current) return
+        if (updatedPage === page.value) ocrCurrentPage.value = ocrSource?.peek(updatedPage) ?? null
+        void viewer?.refreshText?.(updatedPage)
+      })
+    }
+  }
   try {
     task = pdfjs.getDocument({ data: props.data.slice(), password: documentPassword(props.documentId), cMapUrl: '/vendor/pdfjs/cmaps/', cMapPacked: true, standardFontDataUrl: '/vendor/pdfjs/standard_fonts/', wasmUrl: '/vendor/pdfjs/wasm/' })
     task.onPassword = (update: (password: string) => void) => {
+      ocrEncrypted.value = true
       const value = window.prompt('这份 PDF 需要密码，请输入：')
       if (value === null) { task.destroy(); error.value = '已取消打开加密文档。'; loading.value = false }
       else { rememberPassword(props.documentId, value); update(value) }
@@ -612,12 +799,30 @@ onMounted(async () => {
   await nextTick()
   viewer = new ContinuousPdfViewer({
     container: container.value, pdfjs,
-    onPageChange(number: number, zoom: number) { if (!active) return; page.value = pageInput.value = number; scale.value = zoom; container.value?.querySelectorAll('.pdf-search-highlights').forEach(node => { if (!viewer.views.has(Number((node.parentElement as HTMLElement)?.dataset.page))) node.remove() }); if (panelResizeHeld || outlineResizeHeld) preparePanelLayout(); if (!loading.value) emit('progress', { page: number, pageCount: total.value, progress: total.value ? number / total.value : 0 }) },
+    textContentFor: (pageObj: any) => {
+      if (!ocrSource) return pageObj.streamTextContent()
+      return ocrSource.textContentFor(pageObj, info => {
+        ocrRealChars.set(pageObj.pageNumber, info.realChars)
+        if (info.substituted) ocrSubstitutedPages.add(pageObj.pageNumber)
+        else ocrSubstitutedPages.delete(pageObj.pageNumber)
+      })
+    },
+    onPageChange(number: number, zoom: number) { if (!active) return; page.value = pageInput.value = number; scale.value = zoom; clearTimeout(ocrAutoTimer); ocrAutoTimer = undefined; syncOcrForCurrentPage(viewer?.views?.get(number)); container.value?.querySelectorAll('.pdf-search-highlights').forEach(node => { if (!viewer.views.has(Number((node.parentElement as HTMLElement)?.dataset.page))) node.remove() }); if (panelResizeHeld || outlineResizeHeld) preparePanelLayout(); if (!loading.value) emit('progress', { page: number, pageCount: total.value, progress: total.value ? number / total.value : 0 }) },
     async onPageReady(view: any) {
       if (!active) return
       highlightSearch(view)
       if ((panelResizeHeld || outlineResizeHeld) && view.number === viewer.currentPage) preparePanelLayout()
       if (pendingPanelFit && view.number === viewer.currentPage) scheduleLayout()
+      if (!ocrRealChars.has(view.number) && props.ocrEnabled && view.layer?.textContentItemsStr) {
+        ocrRealChars.set(view.number, visibleChars(view.layer.textContentItemsStr.map((s: string) => ({ str: s }))))
+      }
+      const realChars = ocrRealChars.get(view.number)
+      view.ocrSubstituted = ocrSubstitutedPages.has(view.number) || Boolean(
+        ocrSource?.peek(view.number)?.status === 'ok' && realChars !== undefined && realChars <= OCR_LIMITS.textlessMaxChars,
+      )
+      if (view.number === page.value) syncOcrForCurrentPage(view)
+      // OCR 替身页严禁收集进 indexedText，防止识别文字泄漏进 library.sqlite3 的 document_text 与备份
+      if (view.ocrSubstituted) return
       if (indexedText.has(view.number) || indexedCharacters >= 2000000) return
       const current = epoch
       const visible = activation
@@ -690,7 +895,7 @@ watch(() => [props.pageLayout, props.coverAlone] as const, async ([layout, cover
 watch(() => props.initialZoom, value => { if (active && !loading.value && viewer?.pdf) void zoom(value === 'fit' ? null : value) })
 watch(() => props.fitRequest, requestPanelFit)
 watch(() => props.sidebarFitEnabled, enabled => { if (!enabled) pendingPanelFit = false; else requestPanelFit() })
-onBeforeUnmount(() => { if (container.value) releaseCards(container.value); stopFollow(); themeWatch?.disconnect(); stopSearch(); removeSearchHighlights(); active = false; ++activation; ++epoch; clearTimeout(layoutTimer); observer?.disconnect(); releaseViewport(); viewer?.reset(); releaseCommitWaiters(); for (const clear of transientMarkers) clear(); task?.destroy() })
+onBeforeUnmount(() => { if (container.value) releaseCards(container.value); stopFollow(); stopOcrTimers(); clearTimeout(ocrCopyTimer); ocrUnsub?.(); ocrUnsub = undefined; themeWatch?.disconnect(); stopSearch(); removeSearchHighlights(); active = false; ++activation; ++epoch; clearTimeout(layoutTimer); observer?.disconnect(); releaseViewport(); viewer?.reset(); releaseCommitWaiters(); for (const clear of transientMarkers) clear(); task?.destroy() })
 function getViewState() {
   if (!active) return cachedView
   if (loading.value || !viewer?.pdf || !container.value) return undefined
@@ -720,6 +925,7 @@ function collectedText() { return [...indexedText.entries()].sort(([a], [b]) => 
 function suspend() {
   if (!active) return
   stopFollow()
+  stopOcrTimers()
   cachedView = getViewState()
   stopSearch(); removeSearchHighlights()
   active = false; ++activation; ++renderRevision
@@ -764,7 +970,7 @@ async function resume() {
 }
 onActivated(resume)
 onDeactivated(suspend)
-defineExpose({ goToPage, getPage: () => page.value, getPdf: () => pdf, isSuspended: () => !active, clearSelection: () => viewer?.clearOverlays(), getCaptureFrame, getCaptureElements, zoomIn, zoomOut, fitWidth, nextPage, previousPage, toggleOutline, toggleCapture, cancelCapture, toggleInk: ink.toggle, exitInk: ink.exit, pickInk: ink.pick, focusSearch, clearSearch, getDisplayScale: () => scale.value, getViewState, getBookmarkPosition, bookmarkRatio, goToBookmark, holdPanelResize, suspend, resume, getCacheStats: () => viewer?.getCacheStats() })
+defineExpose({ goToPage, getPage: () => page.value, getPdf: () => pdf, isSuspended: () => !active, clearSelection: () => viewer?.clearOverlays(), getCaptureFrame, getCaptureElements, zoomIn, zoomOut, fitWidth, nextPage, previousPage, toggleOutline, toggleCapture, cancelCapture, toggleInk: ink.toggle, exitInk: ink.exit, pickInk: ink.pick, focusSearch, clearSearch, getDisplayScale: () => scale.value, getViewState, getBookmarkPosition, bookmarkRatio, goToBookmark, holdPanelResize, suspend, resume, getCacheStats: () => viewer?.getCacheStats(), ocrCopyPage, hasOcrText, startOcrBatch })
 </script>
 
 <template>
@@ -790,6 +996,26 @@ defineExpose({ goToPage, getPage: () => page.value, getPdf: () => pdf, isSuspend
       </div>
       <ReaderSearch ref="searchControl" v-model="searchQuery" :busy="searchBusy" :current="searchCount" :total="searchMatches.length" :status="searchStatus" :shortcut="findShortcut" @next="nextSearch" @previous="previousSearch" @clear="clearSearch" />
     </div>
+    <OcrBanner
+      v-if="ocrEnabled && !loading && !error"
+      :page="page"
+      :total-pages="total"
+      :textless="ocrTextless"
+      :blank="ocrBlank"
+      :encrypted="ocrEncrypted"
+      :recognizing="ocrRecognizing"
+      :ocr-page="ocrCurrentPage"
+      :status="ocrState.status"
+      :batch="ocrDocBatch"
+      :copied="ocrCopied"
+      @recognize="recognizePageNow(page, false)"
+      @rerun="recognizePageNow(page, true)"
+      @batch="startOcrBatch"
+      @cancel="stopOcrTimers"
+      @cancel-batch="cancelOcrBatch"
+      @copy="ocrCopyPage"
+      @open-lang="openOcrLanguageSettings"
+    />
     <div class="reader-engine-body">
       <Transition name="pane" @before-enter="outlineResizeStart($event, true)" @before-leave="outlineResizeStart($event, false)" @after-enter="outlineResizeEnd" @after-leave="outlineResizeEnd" @enter-cancelled="outlineResizeEnd" @leave-cancelled="outlineResizeEnd">
         <aside v-if="outlineOpen" class="document-outline"><p class="outline-heading">目录</p><button v-for="(item, index) in outline" :key="index" :class="[`depth-${Math.min(item.depth, 3)}`, { current: index === currentOutline }]" :style="{ '--depth': item.depth }" :aria-current="index === currentOutline ? 'location' : undefined" @click="destination(item.dest)"><span class="outline-title">{{ item.title }}</span><span v-if="item.page" class="outline-page">{{ item.page }}</span></button><p v-if="!outline.length" class="subtle">此文档没有目录。</p></aside>

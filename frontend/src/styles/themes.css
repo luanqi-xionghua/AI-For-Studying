@@ -1790,3 +1790,21 @@
   border-radius: 10px 14px 9px 13px / 13px 9px 14px 10px;
 }
 
+/* ---- 扫描版 OCR 提示条：暖色极简与铅笔草稿覆写 --------------------------- */
+:root[data-style='warm'] .ocr-banner {
+  background: var(--surface-2);
+  border-color: var(--warm-rule);
+}
+:root[data-style='warm'] .ocr-batch-chip {
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+}
+:root[data-style='sketch'] .ocr-banner {
+  background: var(--paper-2);
+  border: 1.5px solid var(--pencil);
+  border-radius: 6px 10px 7px 9px / 9px 7px 10px 6px;
+}
+:root[data-style='sketch'] .ocr-btn {
+  border-color: var(--pencil);
+  border-radius: 5px 8px 6px 7px;
+}
+

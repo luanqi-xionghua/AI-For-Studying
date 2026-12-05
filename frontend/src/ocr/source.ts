@@ -2,6 +2,7 @@
 
 import { OCR_LIMITS } from './types.ts'
 import type { OcrClient, OcrPage, OcrPrefs } from './types.ts'
+import { visibleChars } from './probe.ts'
 import { OCR_FONT, OCR_STYLE, compose } from './synth.ts'
 import type { TextItemLike, ViewportLike } from './synth.ts'
 
@@ -171,7 +172,10 @@ export function createOcrSource(deps: OcrSourceDeps) {
     return compose(real, ocr, viewport)
   }
 
-  function textContentFor(pdfPage: PdfPageLike): ReadableStream<{
+  function textContentFor(
+    pdfPage: PdfPageLike,
+    onInspect?: (info: { realChars: number; substituted: boolean }) => void,
+  ): ReadableStream<{
     items: TextItemLike[]
     styles: Record<string, unknown>
     lang: null
@@ -198,8 +202,10 @@ export function createOcrSource(deps: OcrSourceDeps) {
             if (content?.items) items.push(...content.items)
             if (content?.styles) Object.assign(styles, content.styles)
           }
+          const realChars = visibleChars(items)
           const hit = peek(pdfPage.pageNumber)
           const merged = compose(items, hit, pdfPage.getViewport({ scale: 1 }))
+          onInspect?.({ realChars, substituted: merged.substituted })
           controller.enqueue({
             items: merged.items,
             styles: { ...styles, [OCR_FONT]: OCR_STYLE },
