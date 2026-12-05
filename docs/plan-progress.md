@@ -44,16 +44,18 @@
 
 ## 当前状态
 
-- **当前里程碑**：M4（OCR 后端）与 M5（OCR 接入阅读器）均已编码完成并通过全部测试与冒烟；停在「必停节点 4」，向用户列出 B1–B12 / C1–C10 手动走查所需的真实扫描版 PDF 素材类型，等待用户反馈或确认继续推进 M6。
-- **分支**：`feat/plan-and-ocr`（基于 `main@f37cfaf`，v1.3.0）
-- **版本文件**：未改动（仍为 `1.3.0`）
-- **最新测试数字（M5 完成后）**：
-  - 前端单测：`npm.cmd --prefix frontend test` → **744/744** 通过（基线 690 + M1 25 + M2 7 + M3 6 + M5 16）
+- **当前里程碑**：**M0–M6 全部编码、测试、文档与发布打包自检完成**（含可选路线 C「AI 识图高精度识别」），停在最终验收交付，等待用户使用真实扫描版 PDF 走查 B1–B12 / C1–C10 与确认是否发版。
+- **分支**：`feat/plan-and-ocr`（基于 `main@f37cfaf`，v1.3.0；**未 push、未打 tag、未发 Release**）
+- **版本文件**：未改动（`backend/__init__.py` 与 `frontend/package.json` 仍为 `1.3.0`）
+- **最新测试与打包数字（M6 完成后）**：
+  - 前端单测：`npm.cmd --prefix frontend test` → **751/751** 通过（基线 690 + M1 25 + M2 7 + M3 6 + M5 16 + M6 7）
   - 前端构建：`npm.cmd --prefix frontend run build` → 通过（`vue-tsc --noEmit` + `vite build`）
-  - 后端单测：`.\.venv\Scripts\python.exe -m unittest discover -s backend/tests -t . -v` → **Ran 138 tests, OK (skipped=2)**（含前后端 OCR 阈值一致性断言；`KAIZHI_TEST_OCR=1` 实测 `test_ocr_worker` 1/1 通过）
-  - Qt 桌面冒烟：`.\.venv\Scripts\python.exe backend\main.py --smoke` → 退出码 **0**
-  - 打包自检（M4）：`.\scripts\build-windows.ps1 -Test` → `--harness-smoke`、`--smoke`、`--ocr-smoke` 三项全过；解包增量 **+1,296,370 B（+1.24 MiB）**（< 3 MB 上限，无 `numpy`）
-  - v1.3.0 安装包大小基线：`196,905,352 B`
+  - 后端单测：`.\.venv\Scripts\python.exe -m unittest discover -s backend/tests -t . -v` → **Ran 140 tests, OK (skipped=2)**（基线 109 + M4 29 + M6c 2；`KAIZHI_TEST_OCR=1` 实测 `test_ocr_worker` 1/1 通过）
+  - 发布打包自检：`scripts\build-windows.ps1 -Test -Release` → `--harness-smoke`、`--smoke`、`--ocr-smoke` 三项全过；单独执行 `YueqianXingqiong.exe --ocr-smoke` 退出码 **0**
+  - 产物大小（对比 v1.3.0 基线）：
+    - 解包目录：`721,396,339 B` vs `720,057,098 B` → **+1,339,241 B（+1.28 MiB）**（< 3 MB 上限，无 `numpy`）
+    - 安装包 `setup.exe`：**`197,308,409 B`** vs `196,905,352 B` → **+403,057 B（+0.38 MiB）**（远低于 `≤ 198,500,000 B` 上限）
+    - 便携版 `portable.zip`：`281,420,185 B` vs `280,831,598 B` → **+588,587 B（+0.56 MiB）**
 
 ---
 
@@ -116,6 +118,11 @@
 - `4e5cf94` `feat(ocr): 前端识别客户端与合成文字层`（M5a）
 - `6bb4f4b` `feat(ocr): 阅读器扫描页提示、单页识别与书内搜索`（M5b）
 - `6c88b01` `feat(ocr): 设置页扫描版识别分组`（M5c）
+- `325fe35` `docs: 更新 M5 OCR 阅读器接入完成进度日志`
+- `9dbed52` `feat(ocr): 识别文字接入 AI 检索、对话附件与模拟测试`（M6a）
+- `18c93c8` `feat(ocr): 批量识别与文档库搜索合并`（M6b）
+- `15a87ad` `feat(ocr): AI 识图高精度识别`（M6c，路线 C）
+- （待提交）`docs: 学习规划与扫描版识别说明`（M6d）
 
 ### M4 OCR 后端（全部完成）
 - [x] **M4-0 技术验证 spike（全部通过，未触发否决门）**：
@@ -151,8 +158,17 @@
 - [x] 红线自查通过（所有禁止修改文件零改动、OCR 替身页严禁写入 `indexedText`/`document_text`、`ocr/*.ts` 无 `fetch(`、纯层无 `sdk` 导入）
 - [ ] 待用户准备真实扫描版 PDF 素材并走查 B1–B12（节点 4）
 
-### M6 OCR 进入 AI / 模拟测试 / 文档库搜索 + 批量识别 + 文档更新
-- [ ] 待开始
+### M6 OCR 进入 AI / 模拟测试 / 文档库搜索 + 批量识别 + 路线 C + 文档与发布验证（全部完成）
+- [x] M6a `reader/core/document-service.mjs`（第 6 参数 `options.ocr`、`blocks` 的 `live` 现场识别上限 3 页、`search()` 仅用缓存、未识别页不进 `TextIndex`、`evidence.ocr`、`textNotice`）、`document/session.mjs`、`document/ai-context.mjs`（跳过 `descriptor.read` 与 Word）
+- [x] M6a `ai/workspace.ts` L482 文案、`ChatModePage.vue` `probeDocument`（24 页抽样防图片封面误判，不改 `ChatDocRuntime`）、`ExamSetupPanel.vue` 扫描版提示、`ai/exam.ts` 启用 `'scanned'` 退出码
+- [x] M6a 单测：`ocr-document-service.test.mjs`（5 项）+ `ocr-surfaces.test.mjs` 接线断言
+- [x] M6b `OcrBanner.vue` 批量识别与已识别页全书识别/断点续跑按钮、`App.vue` `refresh()` 合并 `ocr_search` 与卡片「识别文字命中 · 第 N 页」直达标签（适配卡片/列表视图与草稿主题）
+- [x] M6c（路线 C）后端 `ocr_put_text(docId, page, text)`（`engine='vision'`、单块 `lines` 过 `validate_lines`、上限 20,000 字）+ `server.py` 白名单 + `_read_pages_sync` 双引擎查询 + `test_ocr_service` / `test_ocr_server` 新增 2 项
+- [x] M6c（路线 C）前端 `ai/usage.ts` 加 `'ocr'`、`ocr/source.ts` 双引擎缓存（`cached()` / `textOf()` 优先 `vision`，透明覆盖层与 `augment` 严格用 `winrt`）、`OcrBanner.vue` 二次隐私确认 + `PdfReader.vue` 调 `renderDocumentImage` + `complete({ kind: 'ocr' })` + `ocr-source.test.mjs` 新增双引擎断言
+- [x] M6d 文档更新：`README.md`、`USAGE.md`、`docs/HANDOFF.md`、`docs/STRUCTURE.md`、`docs/plan-progress.md`
+- [x] 红线自查全过（附录 A/B 全部禁止修改文件 `git diff main` 为空；兼容名未动；`ocr*.py` 零写原文件；无路径泄漏）
+- [x] 发布打包验证：`scripts\build-windows.ps1 -Test -Release` 通过，三项打包冒烟全过，安装包 `197,308,409 B` ≤ `198,500,000 B`，单独 `--ocr-smoke` 退出码 `0`
+- [ ] 待用户使用真实扫描版 PDF 走查 B1–B12 与 C1–C10，并自行决定合并与发版时机
 
 ---
 
@@ -169,10 +185,12 @@
 9. **pywinrt 4.2.1 携带 `_table.pywinrt` 与官方 PyInstaller hook（M4-0 实测发现）**：`winrt-runtime 4.2.1` 自带 `winrt/__pyinstaller/hook-winrt.py`，自动收集所有 `winrt/windows/*/_table.pywinrt` 元数据表与对应子模块；M4 打包脚本在保留官方 hook 生效的基础上，仍按方案加 `--hidden-import=PySide6.QtPdf` 与 `--collect-submodules winrt`，已通过冻结版 `--ocr-smoke` 实测验证通过。
 10. **Python 3.13 子进程 `BufferedReader` 退出锁死与 Windows PDF 文件句柄释放（M4 实测发现）**：daemon 读线程若直接阻塞在 `sys.stdin.buffer.readline()`，主线程收到 `quit` 退出解释器时会触发 Python 3.13 `_enter_buffered_busy` 致命错误卡死。`ocr_worker.py` 改为底层 `os.read(in_fd)` / `os.write(out_fd)`，释放 `QPdfDocument` 与 `loop` 后立即 `os._exit(0)`，实测 `quit` 毫秒级退出；另加入 2 秒无请求自动 `close_doc()` 释放只读 PDF 文件句柄，避免 Windows 上用户替换/移动原 PDF 时提示文件被占用（worker 进程与 WinRT 引擎仍保持 60 秒热态）。
 11. **`PdfReader.vue` 替身页判定与空白页快筛（M5b 设计补充）**：在 `OcrSource.textContentFor(pdfPage, onInspect)` 增加回调，记录原始 PDF 合并 OCR 前的真实可见字数 `realChars` 与 `substituted` 标记，从而确保 `onPageReady` 精确识别替身页并提前返回（杜绝 OCR 文字进入 `indexedText` / `document_text`）；同时对无文字页在已渲染 canvas 上做 32×32 极速墨迹率采样（< 0.4% 判空白页），使纯空白页在不发起后端 probe 的情况下也能做到「不提示、不识别」。
+12. **`OcrBanner.vue` 已识别页保留「识别全书 / 继续识别全书」入口（M6b 体验补充）**：因默认开启 `autoPage`（停留 600ms 自动识别第 1 页），若只在未识别态放「识别全书」按钮，第 1 页识别完成后按钮会消失导致用户难以发起全书批量识别；因此在已识别态也保留「识别全书 / 继续识别全书」按钮。
+13. **路线 C 双引擎隔离与 `ocr_pages` 查询兼容（M6c 实现细节）**：`_read_pages_sync` 在按 `lang` 过滤时放行 `engine='vision' OR lang=?` 并按 `vision` 优先排序返回双引擎记录；前端 `OcrSource` 将 `winrt` 与 `vision` 分槽保存，`cached()` / `textOf()` / `peek()` 优先使用 `vision`（用于复制、AI 问答与模拟测试），而 `textContentFor()` 与 Ctrl+F `augment()` 严格使用带行框坐标的 `winrt`，保证透明文字层与 Ctrl+F 高亮下标完全对齐。
 
 ---
 
 ## 下一步
 
-1. 停在「必停节点 4」：等待用户准备真实扫描版 PDF 素材进行 B1–B12 手动验证（或确认直接推进 M6 编码与单测，待 M6 完成后一并做 B1–B12 + C1–C10 完整验收）。
-2. **M6（OCR 进入 AI / 模拟测试 / 文档库搜索 + 批量细节 + 可选路线 C + 文档更新与发布自检）**。
+1. 用户按汇报中的清单，用临时数据目录（`--data-dir "$env:TEMP\kaizhi-ocr-test"`）对真实扫描版 PDF 做 B1–B12 与 C1–C10 手动走查，并抽查四风格 × 明暗视觉效果。
+2. 如走查发现任何细节问题，直接在 `feat/plan-and-ocr` 分支微调；验收满意后再由用户另起 `chore(release)` 决定版本号升级、合并 `main`、打 tag 与发布 GitHub Release。

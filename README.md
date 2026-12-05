@@ -8,7 +8,9 @@
 
 ## 核心能力
 
-- **本地文档库**：PDF、Markdown 直接阅读；Word（.doc / .docx）加入时先用本机 Word、WPS 或 LibreOffice 转成 PDF。只记录原文件路径，不复制、不修改原文件。支持收藏、分组、标签、全文搜索、排序与框选批量操作。加入时可开启学习模式：两道自评、学习目标（必填）与可选的偏好说明/补充，作为这批文档的初始学习记忆。
+- **本地文档库**：PDF、Markdown 直接阅读；Word（.doc / .docx）加入时先用本机 Word、WPS 或 LibreOffice 转成 PDF。只记录原文件路径，不复制、不修改原文件。支持收藏、分组、标签、全文搜索（可合并扫描版 OCR 命中页码）、排序与框选批量操作。加入时可开启学习模式：两道自评、学习目标（必填）与可选的偏好说明/补充，作为这批文档的初始学习记忆。
+- **学习规划看板**：按考试日期或阶段目标创建学习计划，绑定多本教材并自动聚合阅读进度、学习记忆薄弱点与模拟测试成绩趋势；离线规则每日生成 3–5 条可执行建议，一键直达阅读跳页、定向模拟测试、带记忆复盘对话或资料检索；配置 AI 预设后可生成个性化学习规划与里程碑（严格 JSON 校验，失败静默回退本地建议）。
+- **扫描版 PDF 按需识别（OCR）**：利用 Windows 10/11 系统自带的 WinRT OCR 与 QtPdf 离线识别扫描页（零额外大模型体积、原 PDF 只读不改），在阅读器内合成透明文字层以支持选字、复制、划词翻译与 Ctrl+F 书内搜索，并支持全书后台批量识别（可取消与断点续跑）、文档库跨书搜索，以及接入阅读助手、对话模式附件与模拟测试；识图模型用户还可按页选用「高精度识别（AI）」转写公式与手写内容。
 - **阅读**：连续滚动的 PDF 渲染、文档内搜索、目录、书签、钢笔 / 荧光笔 / 下划线标记，最多三份文档并排阅读。
 - **阅读助手**：打开文档时默认开启，按需检索当前文档、引用页内证据回答；可框选图表公式提问，可同时开多个助手窗口。
 - **对话模式**：不打开文档直接和模型聊；可选「不使用记忆 / 全局记忆 / 某本书」，回答会带上学习记忆。模型与思考强度单独保存，不影响阅读助手。
@@ -40,6 +42,7 @@
 | 本机服务 | Python / aiohttp，SQLite | 只监听 IPv4 回环地址；令牌鉴权的 HTTP 命令与 WebSocket 事件 |
 | 模型运行时 | DeepSeek Harness（Node.js 子进程） | 统一调用用户选择的模型 API，流式输出、工具回传、取消 |
 | 文档转换 | 本机 Word / WPS / LibreOffice | Word 转 PDF，结果缓存在数据目录 |
+| 扫描版识别 | PySide6.QtPdf + Windows WinRT OCR（pywinrt） | 独立低优先级子进程按需离线识别扫描页，结果独立缓存在 `ocr.sqlite3` |
 
 所有模型请求只走一条路：**阅读器界面 → 已认证的本机 Python 服务 → Harness 子进程 → 用户选择的 API 地址**。没有前端直连、通用 HTTP 代理或本机 Codex 登录。
 
@@ -50,31 +53,36 @@
   README.md / USAGE.md      项目说明 / 使用手册
   Start.cmd                 源码环境一键启动
   backend/                  Python 本机服务
-    main.py                 入口（源码运行与打包后的 EXE 共用）：--smoke、--harness-smoke、--office 等参数
-    requirements.txt        Python 依赖
+    main.py                 入口（源码运行与打包后的 EXE 共用）：--smoke、--harness-smoke、--ocr-smoke、--ocr-worker、--office 等参数
+    requirements.txt        Python 依赖（含 pywinrt Windows OCR 绑定）
     api/                    HTTP / WebSocket 接口、鉴权与命令分派（server.py）
     core/                   桌面外壳：Qt 窗口与原生对话框（desktop.py），Windows 凭据与子进程作业（windows.py）
     runtime/                模型运行时：Harness 子进程管理、请求与取消（harness.py）
-    services/               业务服务：文档库 SQLite（library.py）、Word 转 PDF（word.py）、版本更新（updates.py）、资料检索（materials.py / material_index.py）
-    scripts/                自检脚本：PDF 导入渲染（pdf_smoke.py）、模型运行时（harness_smoke.py）
+    services/               业务服务：文档库 SQLite（library.py）、Word 转 PDF（word.py）、版本更新（updates.py）、资料检索（materials.py / material_index.py）、扫描版 OCR（ocr_core.py / ocr.py / ocr_worker.py）
+    scripts/                自检脚本：PDF 导入渲染（pdf_smoke.py）、模型运行时（harness_smoke.py）、扫描版识别（ocr_smoke.py）
     tests/                  后端测试
   frontend/                 Vue 3 前端
     src/components/         按业务分组的界面组件
+      plan/                 学习规划看板、侧栏计划清单、今日建议、任务里程碑、薄弱点与成绩趋势
       assistant/            阅读助手、模型选择、用量、快速解释卡片
       translate/            翻译助手、选中即译浮窗
       chat/                 对话模式页、记忆范围、历史、消息与输入栏
       memory/               记忆管理页、设置区、文档 / 全局记忆面板
       materials/            资料检索页与结果行
-      reader/               PDF / Markdown 阅读器、文档内搜索、书签、并排选择、标记工具（ink/）
+      exam/                 模拟测试页、出题设置、题目卡片与结果自评
+      reader/               PDF / Markdown 阅读器、扫描页 OCR 提示条（OcrBanner.vue）、文档内搜索、书签、并排选择、标记工具（ink/）
       library/              加入文档窗口
-      settings/             设置、AI 预设、更新
+      settings/             设置、AI 预设、扫描版识别设置、更新
       layout/               文件标签、右键菜单、计时器、背景流形
       markdown/             Markdown 渲染扩展（中文强调、GitHub 语法、公式）
       ui/                   图标等基础组件
-    src/ai/                 模型预设、统一调用、翻译、解释、阅读助手工作区
+    src/ai/                 模型预设、统一调用、翻译、解释、阅读助手工作区、模拟测试与学习规划 AI
+    src/plan/               学习规划数据模型、离线规则、数据聚合、存储与状态机
+    src/ocr/                扫描版 OCR 客户端、页型判定、合成文字层、LRU 源与状态管理
     src/chat/               对话模式的会话状态、模型选择、历史裁剪与存储
     src/memory/             记忆类型、归一化、事件、提示词、合并、调度、存储与引擎
     src/materials/          资料检索的类型、RPC、状态机与默认装配
+    src/exam/               模拟测试的状态机、评分、导出与存储
     src/reader/ src/document/  PDF 渲染核心、选区、标记数据、文档会话
     src/library/            文档种类、书签、封面、分组、加入文档队列
     src/sdk/                界面与本机 Python 服务之间的命令和事件通道
@@ -129,6 +137,7 @@ powershell.exe -NoProfile -File scripts\build-windows.ps1 -Test -Release
 | `KAIZHI_RELEASE_REPO` | 检查更新用的 GitHub 仓库，默认 `luanqi-xionghua/AI-For-Studying` |
 | `KAIZHI_NODE_LICENSE` | 打包时随 EXE 附带的 Node 许可文件 |
 | `KAIZHI_TEST_OFFICE=1` | 测试时用本机 Word / WPS / LibreOffice 做一次真实转换 |
+| `KAIZHI_TEST_OCR=1` | 测试时启动真实 QtPdf + Windows WinRT OCR 子进程跑端到端识别 |
 
 ## 开发与测试
 
@@ -140,8 +149,10 @@ npm.cmd --prefix frontend run build                                   # 类型�
 .\.venv\Scripts\python.exe -m unittest discover -s backend/tests -t . -v   # 后端测试
 .\.venv\Scripts\python.exe backend\main.py --smoke                    # 临时书库导入合成 PDF，检查渲染与本地接口
 .\.venv\Scripts\python.exe backend\main.py --harness-smoke            # 本机模拟 API 检查模型运行时，不用真实密钥
+.\.venv\Scripts\python.exe backend\main.py --ocr-smoke                # 合成图片 PDF 检查 QtPdf + Windows OCR 子进程
 # 打包后：等待 GUI 程序退出，ExitCode 应为 0
 (Start-Process .\dist\YueqianXingqiong\YueqianXingqiong.exe -ArgumentList '--smoke' -WindowStyle Hidden -Wait -PassThru).ExitCode
+(Start-Process .\dist\YueqianXingqiong\YueqianXingqiong.exe -ArgumentList '--ocr-smoke' -WindowStyle Hidden -Wait -PassThru).ExitCode
 ```
 
 关键入口：
@@ -158,7 +169,7 @@ npm.cmd --prefix frontend run build                                   # 类型�
 | PDF 连续渲染/选区/索引、AI 文档工具与请求队列 | `frontend/src/reader/core/`、`frontend/src/shared/` |
 | 更新筛选、SHA-256 验证与安装 | `backend/services/updates.py` |
 
-学习相关的功能已经接入：对话模式、学习记忆与记忆管理、资料检索、模拟测试；阅读助手（含文档工具调用）、翻译助手、快速解释和「猜你想问」都会读取学习记忆。错题与复习安排仍在规划中。解释错题可以复用 `frontend/src/ai/complete.ts` 的单次任务入口；需要引用当前 PDF 的问答可复用 `streamDocumentChat`。学习记忆与对话模式记录属于应用数据，保存在本机文档库，不放在 Harness 会话里。
+学习相关的功能已经接入：学习规划看板、对话模式、学习记忆与记忆管理、资料检索、模拟测试以及扫描版 PDF 按需 OCR；阅读助手（含文档工具调用）、翻译助手、快速解释和「猜你想问」都会读取学习记忆。学习规划、学习记忆、模拟测试与对话模式记录属于应用数据，保存在本机文档库 `settings` 表并随备份同步；扫描版 OCR 结果独立保存在 `ocr.sqlite3` 缓存中，不进入文档库备份。
 
 ## 数据、隐私与安全说明
 
@@ -167,7 +178,8 @@ npm.cmd --prefix frontend run build                                   # 类型�
 - 需要试读另一份书库时，先退出程序并备份，把 `library.sqlite3` 与存在的 `-wal` / `-shm` 一并复制到**新的空目录**，再运行 `backend\main.py --data-dir "副本的绝对路径"`。凭据需单独复制 `credentials`，DPAPI 数据只能由原 Windows 用户读取。界面偏好不会随书库一起迁移。
 - **API 密钥**：请在设置里为使用的 API 地址输入一次；密钥按服务商和完整端点隔离，可只放内存，勾选「记住」才写入 Windows DPAPI；界面不能读回明文，也不会回退到其他账号或服务商。远程 API 须 HTTPS，本机兼容服务可用回环 HTTP。
 - **发给模型的内容**：选区、阅读器检索出的证据和按需截图会发给用户所选的服务商。Harness 只装载模型服务和多服务商适配器，不加载 Shell、磁盘工具、用户的 Harness 配置或会话日志插件。
-- **学习记忆与对话模式记录**：保存在本机文档库的 `settings` 表里，随备份导出与恢复；模型预设（包括「记忆管理」用的预设与思考强度）保存在本机，不随备份迁移。只有在你实际用到记忆的功能里，相应的记忆片段才会随请求发给你配置的模型服务商：记忆总结、对话模式、阅读助手（含文档工具调用）、翻译、快速解释和猜你想问；不会发送整本书的内容。「不使用记忆」的对话既不读取也不写入记忆。
+- **学习记忆、学习规划与对话模式记录**：保存在本机文档库的 `settings` 表里，随备份导出与恢复；模型预设（包括「记忆管理」用的预设与思考强度）保存在本机，不随备份迁移。只有在你实际用到记忆或点击「生成 AI 规划」的功能里，相应的脱敏摘要才会随请求发给你配置的模型服务商，不会发送本机路径或整本书内容。「不使用记忆」的对话既不读取也不写入记忆。
+- **扫描版 PDF 识别（OCR）**：默认使用 Windows 系统自带的 WinRT OCR 在本机完全离线完成，原 PDF 只读不改，本机路径不会暴露给前端或日志；识别结果只保存在数据目录的独立缓存库 `ocr.sqlite3`，不写入 `library.sqlite3`，也不随文档库备份导出，可随时在「设置 → 文档库 → 扫描版识别」一键清空。仅当你主动点击提示条中的「高精度识别（AI）」并在二次确认后，当前页图像才会发送给你配置的识图模型服务商。
 - **资料检索**：只有在「资料检索」页点「同步资料索引」或「更新索引」时，本机 Python 服务才会访问三个公开来源——`api.github.com`（读取 OpenISE、SYSU-Exam 两个公开仓库的文件目录）和 `arxiv.jaison.ink`（读取「破壁计划」的公开资料列表）；请求只带应用名作为 User-Agent，不带账号、密钥、搜索词或任何文档信息，界面本身不直接联网。目录缓存在数据目录的 `materials.sqlite3`，只是缓存：不进文档库备份，恢复备份也不会替换它，可以在资料检索页「⋯ → 清空本地索引」，或退出后删除这个文件。搜索在本机完成；你的文档库只在本机参与匹配，书名不会发给任何网站或模型。配置了 AI 预设、并开着「AI 辅助」时，会先把你输入的搜索词发给你选的模型服务商，用来改写成更规范的检索词；搜索出结果后，再发送至多 12 条候选资料的标题、课程、类别、格式、年份，用来重新排序并各写一句理由；模型不会生成链接。点击结果只会用系统默认浏览器打开 `github.com` 或 `arxiv.jaison.ink` 上的页面，应用不下载、不预览这些文件；资料的版权归原作者和原站点所有。
 - 本地服务只监听 IPv4 回环地址；特权请求校验 Host、来源和每次启动生成的令牌，WebSocket 也须认证。不要把接口暴露到局域网或公网。
 

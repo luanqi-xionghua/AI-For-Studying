@@ -433,3 +433,53 @@ SQLite `settings` 表：`memory.v1.index`、`memory.v1.global`、`memory.v1.doc.
 - GitHub Release：<https://github.com/luanqi-xionghua/AI-For-Studying/releases/tag/v1.3.0>（非 draft、非 prerelease，title「阅迁星穹 1.3.0」，正文与 `docs/release-notes-1.3.0.md` 一致）。GitHub API 记录的资产 `digest` 与上表一致。
 - 更新器实测：用真实 GitHub API 模拟停在 1.2.9 的客户端调用 `Updates.update_check()`，返回 `version=1.3.0`、`tag=v1.3.0`，选中的 setup 资产 `size` / `sha256` 与上表一致（安装版 `kind=setup`、便携版 `kind=portable`）；停在 1.3.0 时返回 `None`。未实际下载或安装。
 - 未做：没有用真实 Key 在界面里点过「获取模型列表」（预期文案见上一节）；本次未做代码签名（首次运行可能触发 SmartScreen）。
+
+## 学习规划看板与扫描版 PDF 按需 OCR（`feat/plan-and-ocr`，待发版）
+
+> 依据：`docs/plan-study-dashboard-and-ocr.md`（M0–M6，含可选路线 C「AI 识图高精度识别」）。当前实现在本地分支 `feat/plan-and-ocr` 上，`VERSION`（`backend/__init__.py` / `frontend/package.json`）保持 `1.3.0` 未变，待用户验收走查后统一决定发版。
+
+### 功能与模块清单
+
+- **① 学习规划看板（M1–M3）**：
+  - 核心：`frontend/src/plan/{types,normalize,rules,aggregate,prompts,storage,state,index}.ts`、`frontend/src/ai/plan.ts`。
+  - 界面：`frontend/src/components/plan/{PlanPage,PlanSidebar,PlanEditor,PlanOverview,PlanToday,PlanTasks,PlanWeakCard,PlanEmpty}.vue`，侧栏首位入口 + 右键菜单 + 快捷键 `Ctrl+Shift+P`（`settings/model.ts` 冲突安全迁移，老用户占用该键时只把 `plan` 置空不重置其余快捷键）。
+  - 闭环接线：`App.vue`（`openDocumentAt` / `pendingJump` / `runPlanAction`）、`ExamPage.vue`（`initialDocId` / `initialRequirement`，遵守 `examBusy()`）、`MaterialsPage.vue`（`initialQuery`）、`ChatModePage.vue`（`initialPrompt` 仅预填 `draft`）、`ai/usage.ts`（`'plan'`）。
+  - 红线遵守：接入 `shared/storage-gate.ts`（备份前 flush、恢复前 freeze）；对 `exam.v1.*` / `memory.v1.*` 只读不写；**不订阅** `onLearningEvent`（避免抢走记忆引擎积压事件）；`planDocuments` 与 AI prompt 不含本机路径或原始 docId。
+- **② 扫描版 PDF 按需轻量 OCR（M4–M6，含路线 C）**：
+  - 后端：`backend/services/ocr_core.py`（纯函数 + `OCR_*` 错误码）、`backend/services/ocr_worker.py`（独立低优先级 `--ocr-worker` 子进程，`QT_QPA_PLATFORM=offscreen` + `winrt.runtime.init_apartment(MTA)` + `QPdfDocument.render` → `SoftwareBitmap(BGRA8, PREMULTIPLIED)` → `OcrEngine.recognize_async`，200 页自动回收，2s 自动释放 PDF 只读句柄）、`backend/services/ocr.py`（独立 `ocr.sqlite3` WAL + FTS5 trigram、损坏 `.corrupt` 重建、1 GiB 软上限、熔断、10 个命令含路线 C `ocr_put_text`）、`backend/scripts/ocr_smoke.py`（`--ocr-smoke`）。
+  - 后端接线：`backend/api/server.py`（`OCR` 白名单 10 个命令，均经 token / Origin / Host 校验；`clear()` / `close()` 清理）、`backend/main.py`（`--ocr-worker` / `--ocr-smoke`）、`backend/requirements.txt`（7 个 `pywinrt` 包，零 `numpy`）、`scripts/build-windows.ps1`（`--hidden-import=PySide6.QtPdf`、`--collect-submodules winrt`、`--ocr-smoke` 纳入 `-Test` 自检）、`THIRD_PARTY_NOTICES.md`（补 pywinrt MIT）。
+  - 前端：`frontend/src/ocr/{types,client,probe,synth,source,state,index}.ts`、`components/reader/OcrBanner.vue`、`PdfReader.vue`（合成透明 `TextLayer`、`onPageReady` 对 `ocrSubstituted` 替身页提前返回杜绝进入 `document_text`、600ms 防抖自动单页识别、32×32 空白页快筛、Ctrl+F `augment`、`ocrCopyPage` 兜底、路线 C AI 识图二次确认与转写）、`reader/core/continuous.mjs`、`reader/continuous.mjs`、`reader/search.mjs`、`sdk/python.ts`（`PROGRESS_ONLY` 加 `'ocr_batch'`）、`SettingsDialog.vue`（文档库页新增「扫描版识别（OCR）」分组 + `ConfirmDialog` 清空确认）。
+  - AI / 测试 / 搜索接入：`reader/core/document-service.mjs`（第 6 参数 `options.ocr`、单会话最多 3 页现场识别、`search()` 仅用缓存、`evidence.ocr`、`textNotice`）、`document/ai-context.mjs`（跳过 `descriptor.read` 临时文档与 Word）、`document/session.mjs`、`ai/workspace.ts`、`ai/exam.ts`（启用 `'scanned'` 退出码）、`components/exam/ExamSetupPanel.vue`、`components/chat/ChatModePage.vue`（24 页抽样避免图片封面误判，不改 `ChatDocRuntime`）、`App.vue`（`refresh()` 合并 `ocr_search` 并展示「识别文字命中 · 第 N 页」直达标签）、`ai/usage.ts`（`'ocr'`）。
+
+### 新增存储键与后端命令
+
+- **SQLite `settings` 表（随书库备份，`library.sqlite3` schema 与 `user_version = 1` 未变）**：
+  - `plan.v1.index`、`plan.v1.p.<planId>`（单值 64 KiB 自动裁剪守卫；损坏按 `.broken` 备份不覆盖）。
+- **独立缓存库（不进文档库备份）**：
+  - `<数据目录>/ocr.sqlite3`（WAL 模式；含 `meta`、`docs`、`pages`、`page_search` FTS5 trigram；独立于 `library.sqlite3`，可随时清空或删除重建）。
+- **`localStorage` 键**：
+  - `kaizhi.plan.ui.v1`（当前选中计划与筛选偏好）、`kaizhi.ocr.v1`（自动单页识别、文档库搜索合并、后台占用、语言与忽略提示列表）。
+- **新增后端白名单命令（`server.py` `OCR` 集合）**：
+  - `ocr_status`、`ocr_probe`、`ocr_page`、`ocr_pages`、`ocr_put_text`、`ocr_batch`、`ocr_cancel`、`ocr_clear`、`ocr_search`、`ocr_open_language_settings`。
+- **明确未改文件**：`backend/services/library.py`、`word.py`、`updates.py`、`tempdocs.py`、`materials*.py`、`exams.py`、`runtime/harness.py`、`core/{desktop,windows,applog}.py`、`harness/*`、`frontend/src/shared/{storage-gate.ts,document-tools.mjs,document-limits.mjs}`、`reader/core/text-index.mjs`、`memory/*`、`exam/{types,storage,state}.ts`。
+
+### 实测基线与打包验证（M6）
+
+- **前端单测**：`npm.cmd --prefix frontend test` → **751/751** 通过（基线 690 + 新增 61 项：plan 38 项 + ocr 23 项；零删改旧断言）。
+- **前端构建**：`npm.cmd --prefix frontend run build`（`prepare-assets` + `vue-tsc --noEmit` + Vite）通过。
+- **后端单测**：`.\.venv\Scripts\python.exe -m unittest discover -s backend/tests -t . -v` → **Ran 140 tests, OK (skipped=2)**（基线 109 + 新增 31 项；另设 `KAIZHI_TEST_OCR=1` 实跑 `test_ocr_worker` 1/1 通过）。
+- **M4-0 实测性能**：10 页 A4 200 dpi（28 行/页）p50 = **375.0 ms**、p95 = **385.5 ms**（门槛 1.5 s / 4 s）；坐标对比 `pdfjs-dist` 最大误差 **0.15%**（P1 0.13%、P2 `/Rotate 90` 0.14%、P3 `/CropBox` 0.15%，门槛 ≤ 2%）。
+- **Windows 发布打包验证**（`scripts\build-windows.ps1 -Test -Release`，基于当前 1.3.0 版本号验证，未改 VERSION、未推送、未发 Release）：
+  - 打包后三项冒烟：`--harness-smoke` **passed**、`--smoke` **passed**、`--ocr-smoke` **passed**（单独复跑退出码 **0**）。
+  - 运行库检查：`PySide6\QtPdf.pyd` 存在、`winrt\` 存在、`numpy` 不存在。
+  - 体积对比（对比 v1.3.0 基线）：
+    - 解包目录 `dist\YueqianXingqiong`：`721,396,339 B`（基线 `720,057,098 B`，净增 **+1,339,241 B / +1.28 MiB**，< 3 MB 预算）。
+    - 安装包 `YueqianXingqiong-1.3.0-setup.exe`：**`197,308,409 B`**（基线 `196,905,352 B`，净增 **+403,057 B / +0.38 MiB**，远低于 ≤ `198,500,000 B` 上限）。
+    - 便携版 `YueqianXingqiong-1.3.0-portable.zip`：`281,420,185 B`（基线 `280,831,598 B`，净增 +0.56 MiB）。
+
+### 已知限制（v1 范围，按方案 §7 登记）
+
+1. **识别范围**：对话模式「从本机选择」的临时文档不做 OCR；Word 文档（转换后已有文字层）不做 OCR；加密 PDF 不做 OCR（密码只留在前端内存，不跨进程传递）。
+2. **识别质量**：扫描时整页倒置或横置的页面不自动纠偏；复杂公式与表格的本机 WinRT OCR 只输出近似文字（可通过识图模型的「高精度识别（AI）」转写为带 LaTeX 的文本）。
+3. **系统依赖**：Windows OCR 语言包更新可能改变识别结果，但不会自动失效旧缓存，需要时可在「设置 → 文档库 → 扫描版识别」手动清空。
+4. **待人工验收**：真实扫描版 PDF（教材/试卷/手机拍照/加密 PDF/图片封面 PDF）的 B1–B12 / C1–C10 人工走查、真实 API Key 下的 AI 规划与路线 C 高精度识图、以及四风格 × 明暗 8 组视觉走查留待发版前由用户确认。

@@ -60,15 +60,15 @@ DeepSeek Harness（Node.js 子进程，harness/）
 | 文件 | 作用 |
 | --- | --- |
 | `backend/__init__.py` | 包声明与**唯一版本号** `VERSION`；打包脚本、EXE 版本信息、更新器都读这里。 |
-| `backend/main.py` | 进程入口：解析 `--data-dir` / `--smoke` / `--harness-smoke` / `--office`；源码运行与打包后的 EXE 共用。 |
-| `backend/requirements.txt` | Python 依赖：aiohttp、PySide6（Qt/WebEngine/PDF）、pywin32、packaging。 |
+| `backend/main.py` | 进程入口：解析 `--data-dir` / `--smoke` / `--harness-smoke` / `--ocr-smoke` / `--ocr-worker` / `--office`；源码运行与打包后的 EXE 共用。 |
+| `backend/requirements.txt` | Python 依赖：aiohttp、PySide6（Qt/WebEngine/QtPdf）、pywin32、packaging、pywinrt（Windows WinRT OCR 7 包，零 numpy）。 |
 
 ### 3.2 api/（本机接口层）
 
 | 文件 | 作用 |
 | --- | --- |
 | `backend/api/__init__.py` | 包说明。 |
-| `backend/api/server.py` | 一个桌面实例一个回环监听器：Host/Origin/令牌校验、`POST /api/{cmd}` 命令分派、`/events` WebSocket 事件通道、`/` 静态文件（`frontend/dist`）服务。命令按 GUI / DATA / AI / UPDATE / TEMP / MATERIAL 六类映射到对应服务对象（TEMP：`temp_doc_pick/prepare/read/release`；MATERIAL：`material_status/sync/cancel/search/open/clear`）。 |
+| `backend/api/server.py` | 一个桌面实例一个回环监听器：Host/Origin/令牌校验、`POST /api/{cmd}` 命令分派、`/events` WebSocket 事件通道、`/` 静态文件（`frontend/dist`）服务。命令按 GUI / DATA / AI / UPDATE / TEMP / MATERIAL / EXAM / OCR 八类映射到对应服务对象（OCR：`ocr_status/probe/page/pages/put_text/batch/cancel/clear/search/open_language_settings`）。 |
 
 ### 3.3 core/（桌面外壳与 Windows 能力）
 
@@ -96,6 +96,9 @@ DeepSeek Harness（Node.js 子进程，harness/）
 | `backend/services/tempdocs.py`（1.1.1） | 对话模式的临时文档：原生对话框选中的文件登记成不透明句柄（路径只留在后端）、扩展名/大小/文件头/UTF-8 校验、Word 转 PDF、指纹校验、临时目录与清理、固定错误码（`TEMP_*`，永不含路径）。 |
 | `backend/services/material_index.py`（资料检索） | 纯函数层：NFKC 与中文二元组分词、三源记录解析与过滤、按「文件名+大小」合并去重、BM25 内存索引、查询解析（课程简称、意图正则）、置信度闸门、文档库匹配、URL 白名单校验。不做 IO。 |
 | `backend/services/materials.py`（资料检索） | `Materials` 服务：独立 `materials.sqlite3`、三源同步（超时/重试/重定向白名单/取消/进度）、索引懒加载、六个命令（`material_status/sync/cancel/search/open/clear`）、`webbrowser.open` 开外链。 |
+| `backend/services/ocr_core.py`（扫描版 OCR） | 纯函数层：文件指纹、24 页均匀抽样、空白/无文字判定、页码区间压缩、CJK 去空格拼词、归一化框、行校验、启发式质量分与固定错误码（`OCR_*`）。 |
+| `backend/services/ocr_worker.py`（扫描版 OCR） | 独立子进程（`--ocr-worker`，BELOW_NORMAL + ChildJob）：`QT_QPA_PLATFORM=offscreen` + `winrt.runtime.init_apartment(MTA)` + `QPdfDocument.render` → `SoftwareBitmap` → `OcrEngine.recognize_async`，原始 fd JSONL 协议，200 页自动回收，2s 自动释放 PDF 文件句柄。 |
+| `backend/services/ocr.py`（扫描版 OCR） | `Ocr` 服务：独立 `ocr.sqlite3`（WAL + FTS5 trigram，损坏 `.corrupt` 自动重建，1 GiB 软上限、不进备份）、worker 管理与熔断、批量进度节流、十个命令（含路线 C `ocr_put_text`）。 |
 
 ### 3.6 scripts/（自检脚本）
 
@@ -104,6 +107,7 @@ DeepSeek Harness（Node.js 子进程，harness/）
 | `backend/scripts/__init__.py` | 包说明。 |
 | `backend/scripts/pdf_smoke.py` | `--smoke`：在临时书库导入合成 PDF，走真实 PDF 导入、worker、画布与文字层探针。 |
 | `backend/scripts/harness_smoke.py` | `--harness-smoke`：用回环 mock 模型验证 Harness 子进程、事件流、取消与工具回传。 |
+| `backend/scripts/ocr_smoke.py` | `--ocr-smoke`：生成图片型 PDF，经真实 `--ocr-worker` 验证 QtPdf 渲染 + Windows WinRT OCR 识别与坐标输出。 |
 
 ### 3.7 tests/（后端单测）
 
@@ -115,6 +119,7 @@ DeepSeek Harness（Node.js 子进程，harness/）
 | `backend/tests/test_import_feedback.py` | 导入进度、Word 失败原因与建议、阶段回报。 |
 | `backend/tests/test_desktop_entry.py` | 桌面入口：延迟偏好、无令牌页面提示、原生画布与主题。 |
 | `backend/tests/test_word_integration.py` | 真实 Office 转换集成测试（无 Word/WPS/LibreOffice 时跳过）。 |
+| `backend/tests/test_ocr_core.py` / `test_ocr_service.py` / `test_ocr_server.py` / `test_ocr_worker.py` | OCR 纯函数（含前后端阈值一致性校验）、服务缓存/批量/熔断/损坏重建/`ocr_put_text`、HTTP 鉴权与路径脱敏、真实 worker 集成测试（`KAIZHI_TEST_OCR=1`）。 |
 
 ---
 
@@ -601,3 +606,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-windows.ps1 -T
 - **记忆**：`LearningEvent` 新增 `quiz-result`，证据 kind 新增 `quiz`；`applyQuizResult` / `applyGlobalQuiz` 以 `exam:<examId>` 与 `qz-…` 幂等；两份总结提示词要求写明「自评」。
 - **测试**：`exam-slots` / `exam-validate` / `exam-scoring` / `exam-storage` / `exam-state` / `exam-prompts` / `exam-markdown` / `exam-surfaces` / `exam-progress` / `memory-quiz` / `memory-quiz-engine`，以及 `backend/tests/test_exams.py`。
 - **1.2.6**：`exam/progress.ts`（失败批次从 `meta.batches` 恢复、出题区阶段文案，纯函数）；`exam/notify.ts`（页面卸载时断开提示、下次挂载补发）。`ai/exam.ts` 新增 `examMaxTokens`（开了思考就把出题的 `maxTokens` 提到 16 384 / 32 768，只对 deepseek / openai / anthropic / glm）、收尾调用（工具循环没有给出 JSON 时用已读原文发一次不带工具的 `streamChat`，`evidencePack` / `buildFinishMessage`）、按轮累加的用量回报，以及默认关闭的调试记录（`localStorage['kaizhi.exam.debug.v1'] = '1'` 时控制台输出 `[exam-debug]`）。`ModelPicker.vue` 新增 `confirmPlacement`（默认 `presets` 不变；模拟测试用 `footer`，确定按钮在抽屉右下角）。选项改为 `role="button"` 的 `div`。
+
+## 学习规划看板与扫描版 PDF 按需 OCR（`feat/plan-and-ocr`）
+
+- **学习规划前端**：
+  - `frontend/src/plan/`：`types.ts`、`normalize.ts`、`rules.ts`、`aggregate.ts`、`prompts.ts`、`storage.ts`、`state.ts`、`index.ts`（接入 `storage-gate`，对 `exam.v1.*` / `memory.v1.*` 只读、不订阅 `onLearningEvent`）。
+  - `frontend/src/ai/plan.ts`：AI 规划（`complete({ kind: 'plan' })`、严格 JSON 校验、书目 D1…Dn 脱敏、60s 超时与静默回退）。
+  - `frontend/src/components/plan/`：`PlanPage.vue`、`PlanSidebar.vue`、`PlanEditor.vue`、`PlanOverview.vue`、`PlanToday.vue`、`PlanTasks.vue`、`PlanWeakCard.vue`、`PlanEmpty.vue`。
+  - 接线：`App.vue`（侧栏首位「学习规划」、`Ctrl+Shift+P`、`openDocumentAt` / `pendingJump`、`runPlanAction`）、`ExamPage.vue` / `MaterialsPage.vue` / `ChatModePage.vue`（一次性跳转 props）、`settings/model.ts`（`plan` 快捷键冲突安全迁移）、`ai/usage.ts`（`'plan'`）。
+  - 存储键：SQLite `settings` 表 `plan.v1.index`、`plan.v1.p.<planId>`（单值 ≤ 64 KiB 裁剪，随备份走）；`localStorage['kaizhi.plan.ui.v1']`。
+- **扫描版 OCR 前端**：
+  - `frontend/src/ocr/`：`types.ts`、`client.ts`、`probe.ts`、`synth.ts`、`source.ts`、`state.ts`、`index.ts`。
+  - `frontend/src/components/reader/OcrBanner.vue`：扫描页提示条、批量进度可折叠 chip、大书确认、中文组件三步引导、AI 识图高精度识别二次确认。
+  - 接线：`reader/core/continuous.mjs`、`reader/continuous.mjs`、`reader/search.mjs`、`components/reader/PdfReader.vue`（`onPageReady` 对 `ocrSubstituted` 替身页提前返回，防止 OCR 进 `document_text`）、`reader/core/document-service.mjs`（第 6 参数 `options.ocr`、单会话最多 3 页现场识别、`evidence.ocr`）、`document/ai-context.mjs`（跳过临时文档与 Word）、`document/session.mjs`、`ai/workspace.ts`、`ai/exam.ts`（启用 `'scanned'`）、`components/exam/ExamSetupPanel.vue`、`components/chat/ChatModePage.vue`、`components/settings/SettingsDialog.vue`、`App.vue`（文档库搜索合并 `ocr_search`）、`sdk/python.ts`（`PROGRESS_ONLY` 加 `'ocr_batch'`）、`ai/usage.ts`（`'ocr'`）。
+  - 存储：`<数据目录>/ocr.sqlite3`（独立于 `library.sqlite3`，不进备份）；`localStorage['kaizhi.ocr.v1']`。
+- **单测**：`frontend/tests/unit/plan-{normalize,rules,aggregate,storage,state,ai,surfaces}.test.mjs`、`frontend/tests/unit/ocr-{probe,synth,source,search,document-service,surfaces}.test.mjs`、`backend/tests/test_ocr_{core,service,server,worker}.py`。
