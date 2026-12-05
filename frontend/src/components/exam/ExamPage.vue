@@ -6,19 +6,21 @@ import ExamSetupPanel from './ExamSetupPanel.vue'
 import ExamQuestionCard from './ExamQuestionCard.vue'
 import ExamResultPanel from './ExamResultPanel.vue'
 import { exam, setExamNotify } from '../../exam/index.ts'
+import { examBusy } from '../../exam/activity.ts'
 import { SUBJECT_LABELS, TEMPLATE_LABELS } from '../../exam/types.ts'
 import { generationPhaseText } from '../../exam/progress.ts'
 import { exportPendingMessage } from '../../exam/scoring.ts'
 import type { ExamAnswerItem, ExamQuestion } from '../../exam/types.ts'
 
 type DocItem = { id: string; title: string; kind: 'pdf' | 'markdown' | 'word'; size?: number; pageCount: number; sourceMissing: boolean }
-const props = defineProps<{ documents: DocItem[]; settingsVersion: number }>()
+const props = defineProps<{ documents: DocItem[]; settingsVersion: number; initialDocId?: string; initialRequirement?: string }>()
 const emit = defineEmits<{
   settings: []
   import: []
   notify: [text: string]
   'open-document': [id: string]
   imported: [doc: any]
+  'focus-applied': []
 }>()
 
 const state = exam.state
@@ -32,11 +34,24 @@ const setupPanel = ref<InstanceType<typeof ExamSetupPanel>>()
 const reviewOpen = ref(false)
 const confirm = ref<null | { kind: 'submit' | 'remove' | 'switch' | 'export'; id?: string; template?: 'A' | 'B' | 'C'; title: string; message: string; confirmLabel: string; danger?: boolean }>(null)
 
+function applyInitialFocus() {
+  if (!props.initialDocId && !props.initialRequirement) return
+  if (examBusy() || view.value !== 'setup') {
+    emit('notify', '模拟测试进行中，已保留当前试卷')
+    emit('focus-applied')
+    return
+  }
+  if (props.initialDocId) exam.selectDocument(props.initialDocId)
+  if (props.initialRequirement !== undefined) exam.setRequirement(props.initialRequirement)
+  emit('focus-applied')
+}
 onMounted(async () => {
   setExamNotify(text => emit('notify', text))
   exam.setDocuments(props.documents)
   await exam.init()
+  applyInitialFocus()
 })
+watch(() => [props.initialDocId, props.initialRequirement], () => { if (state.ready) applyInitialFocus() })
 watch(() => props.documents, list => exam.setDocuments(list as DocItem[]), { deep: true })
 watch(() => props.settingsVersion, () => exam.refreshSettings())
 onBeforeUnmount(() => {

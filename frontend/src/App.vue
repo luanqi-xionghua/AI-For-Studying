@@ -238,6 +238,7 @@ const toast = ref('')
 const search = ref<HTMLInputElement>()
 let focusSearchPending = false
 let findPendingDocument: string | undefined
+let pendingJump: { id: string; page: number } | undefined
 let toastTimer: ReturnType<typeof setTimeout>
 let queryTimer: ReturnType<typeof setTimeout>
 let progressTimer: ReturnType<typeof setTimeout>
@@ -524,9 +525,16 @@ const PAGE_TITLES: Record<Exclude<Page, 'library'>, string> = { plan: '学习规
 const PAGE_ICONS: Record<Exclude<Page, 'library'>, string> = { plan: 'plan', chat: 'chat-more', memory: 'branch', materials: 'discover', exam: 'exam' }
 const settingsVersion = ref(0)
 const chatScope = shallowRef<MemoryScope | null>(null)
+const planChatPrompt = ref('')
+const examFocus = shallowRef<{ docId: string; focus: string } | null>(null)
+const materialsQuery = ref('')
 const memoryDocuments = computed(() => documents.value.map(doc => ({ id: doc.id, title: doc.name, kind: doc.kind })))
 function showPage(next: Page) {
   contextMenu.value = undefined; splitPicker.value = undefined
+  if (next !== 'chat') planChatPrompt.value = ''
+  if (next !== 'exam') examFocus.value = null
+  if (next !== 'materials') materialsQuery.value = ''
+  pendingJump = undefined
   if (next !== 'library') {
     if (active.value) closeReader()                     // 挂起阅读器、记下阅读位置，标签页保留
     clearPicked(); batchTag.value = null; detailsOpen.value = false
@@ -538,8 +546,41 @@ function showPage(next: Page) {
 function returnToReading() { const doc = lastActive.value || tabs.value.at(-1)?.doc; if (doc) void openDocument(doc) }
 function openChatWithScope(scope: MemoryScope) { chatScope.value = scope; showPage('chat') }
 function openDocumentById(id: string) { const doc = tabDoc(id) || documents.value.find(item => item.id === id); if (doc) void openDocument(doc) }
-function runPlanAction(action: PlanAction) {
-  if ('docId' in action && action.docId) openDocumentById(action.docId)
+async function openDocumentAt(id: string, pageNumber = 0) {
+  const doc = tabDoc(id) || documents.value.find(item => item.id === id)
+  if (!doc) { notify('这本书已不在文档库中。'); return }
+  if (pageNumber > 0) {
+    if (active.value?.id === doc.id && reader.value && !opening.value) {
+      reader.value.goToPage?.(pageNumber)
+      return
+    }
+    pendingJump = { id: doc.id, page: pageNumber }
+  } else {
+    pendingJump = undefined
+  }
+  await openDocument(doc)
+}
+async function runPlanAction(action: PlanAction) {
+  switch (action.kind) {
+    case 'read': return openDocumentAt(action.docId, action.page)
+    case 'exam':
+      examFocus.value = { docId: action.docId, focus: action.focus }
+      showPage('exam')
+      return
+    case 'chat': {
+      const doc = documents.value.find(item => item.id === action.docId)
+      if (!doc) { notify('这本书已不在文档库中。'); return }
+      planChatPrompt.value = action.prompt
+      openChatWithScope({ kind: 'doc', docId: doc.id, title: doc.name })
+      return
+    }
+    case 'materials':
+      materialsQuery.value = action.query
+      showPage('materials')
+      return
+    case 'ocr':
+      return openDocumentAt(action.docId, 0)
+  }
 }
 function examImported(_doc: Doc) { void refresh() }
 
@@ -684,9 +725,9 @@ function rememberReader() {
   selectionAction.value = undefined
   window.getSelection()?.removeAllRanges()
 }
-function pauseReader() { dismissCaptureQuick(); rememberReader(); reader.value?.suspend?.(); reader.value = undefined; findPendingDocument = undefined; clearWheelZoom() }
+function pauseReader() { dismissCaptureQuick(); rememberReader(); reader.value?.suspend?.(); reader.value = undefined; findPendingDocument = undefined; if (pendingJump && active.value?.id === pendingJump.id) pendingJump = undefined; clearWheelZoom() }
 // 焦点移到另一栏时，原阅读器仍在屏幕上，只交出键盘与 AI 的焦点，不挂起渲染。
-function leaveFocus() { dismissCaptureQuick(); rememberReader(); reader.value = undefined; findPendingDocument = undefined; clearWheelZoom() }
+function leaveFocus() { dismissCaptureQuick(); rememberReader(); reader.value = undefined; findPendingDocument = undefined; if (pendingJump && active.value?.id === pendingJump.id) pendingJump = undefined; clearWheelZoom() }
 function bindReader(id: string, value: any) {
   if (value) readerInstances.set(id, value)
   if (active.value?.id === id) reader.value = value || undefined
@@ -712,7 +753,16 @@ function cacheReader(doc: Doc, bytes: Uint8Array, view: any) {
   const focused = () => present() && active.value?.id === entry.id
   const shown = () => present() && paneVisible(entry.id)
   entry.events = {
-    ready: () => { if (focused()) opening.value = false },
+    ready: () => {
+      if (focused()) {
+        opening.value = false
+        if (pendingJump && active.value?.id === pendingJump.id) {
+          const target = pendingJump.page
+          pendingJump = undefined
+          readerInstances.get(entry.id)?.goToPage?.(target)
+        }
+      }
+    },
     progress: value => { if (shown()) readingProgress(entry.id, value) },
     selection: value => { if (focused()) selectedContext(value) },
     text: value => { if (shown()) indexText(entry.id, value) },
@@ -1693,6 +1743,7 @@ watch(reader, value => {
   if (readsAsPdf(active.value?.kind) && resizingPanels.size && !window.matchMedia('(max-width: 720px)').matches) value?.holdPanelResize?.(true)
   if (!value) splitPicker.value = undefined
   if (value && active.value?.id === findPendingDocument) { value.focusSearch?.(); findPendingDocument = undefined }
+  if (value && pendingJump && active.value?.id === pendingJump.id && !opening.value) { value.goToPage?.(pendingJump.page); pendingJump = undefined }
 })
 watch(search, value => {
   if (value && focusSearchPending) { value.focus(); focusSearchPending = false }
@@ -2001,16 +2052,16 @@ onBeforeUnmount(() => { document.removeEventListener('mouseup', autoTranslate); 
         <PlanPage v-if="page === 'plan' && !active" ref="planPage" key="plan" :documents="planDocuments" :settings-version="settingsVersion" @action="runPlanAction" @import="openImport" @settings="openSettings('ai')" @notify="notify" />
       </Transition>
       <Transition name="view">
-        <ChatModePage v-if="page === 'chat' && !active" ref="chatPage" key="chat" :documents="libraryIndex" :library-docs="chatDocuments" :settings-version="settingsVersion" :initial-scope="chatScope" @scope-applied="chatScope = null" @settings="openSettings('ai')" @memory="showPage('memory')" @notify="notify" />
+        <ChatModePage v-if="page === 'chat' && !active" ref="chatPage" key="chat" :documents="libraryIndex" :library-docs="chatDocuments" :settings-version="settingsVersion" :initial-scope="chatScope" :initial-prompt="planChatPrompt" @scope-applied="chatScope = null" @prompt-applied="planChatPrompt = ''" @settings="openSettings('ai')" @memory="showPage('memory')" @notify="notify" />
       </Transition>
       <Transition name="view">
         <MemoryPage v-if="page === 'memory' && !active" ref="memoryPage" key="memory" :documents="memoryDocuments" :settings-version="settingsVersion" @settings="openSettings('ai')" @chat="openChatWithScope" @open-document="openDocumentById" @notify="notify" />
       </Transition>
       <Transition name="view">
-        <MaterialsPage v-if="page === 'materials' && !active" ref="materialsPage" key="materials" :settings-version="settingsVersion" @settings="openSettings('ai')" @open-document="openDocumentById" @notify="notify" />
+        <MaterialsPage v-if="page === 'materials' && !active" ref="materialsPage" key="materials" :settings-version="settingsVersion" :initial-query="materialsQuery" @query-applied="materialsQuery = ''" @settings="openSettings('ai')" @open-document="openDocumentById" @notify="notify" />
       </Transition>
       <Transition name="view">
-        <ExamPage v-if="page === 'exam' && !active" ref="examPage" key="exam" :documents="chatDocuments" :settings-version="settingsVersion" @settings="openSettings('ai')" @import="openImport" @open-document="openDocumentById" @imported="examImported" @notify="notify" />
+        <ExamPage v-if="page === 'exam' && !active" ref="examPage" key="exam" :documents="chatDocuments" :settings-version="settingsVersion" :initial-doc-id="examFocus?.docId" :initial-requirement="examFocus?.focus" @focus-applied="examFocus = null" @settings="openSettings('ai')" @import="openImport" @open-document="openDocumentById" @imported="examImported" @notify="notify" />
       </Transition>
       <Transition name="view">
       <div v-if="stageDoc" v-show="active" class="reading-workspace">

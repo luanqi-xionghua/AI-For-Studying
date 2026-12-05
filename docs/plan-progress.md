@@ -44,13 +44,14 @@
 
 ## 当前状态
 
-- **当前里程碑**：M1 已完成，正在实施 M2a
+- **当前里程碑**：M2 已完成（停在「必停节点 1」等待用户手工走查 A1–A10）
 - **分支**：`feat/plan-and-ocr`（基于 `main@f37cfaf`，v1.3.0）
 - **版本文件**：未改动（仍为 `1.3.0`）
-- **最新测试数字（M1 后）**：
-  - 前端单测：`npm.cmd --prefix frontend test` → **715/715** 通过（基线 690 + 新增 25）
+- **最新测试数字（M2 完成后）**：
+  - 前端单测：`npm.cmd --prefix frontend test` → **722/722** 通过（基线 690 + M1 25 + M2 7）
   - 前端构建：`npm.cmd --prefix frontend run build` → 通过（`vue-tsc --noEmit` + `vite build`）
   - 后端单测：`.\.venv\Scripts\python.exe -m unittest discover -s backend/tests -t . -v` → **Ran 109 tests, OK (skipped=1)**
+  - Qt 临时库冒烟：`.\.venv\Scripts\python.exe backend\main.py --smoke` → **退出码 0**
   - v1.3.0 安装包大小基线：`196,905,352 B`
 
 ---
@@ -78,15 +79,22 @@
 - [x] 红线自查通过（`library.py` 未改、settings 键合规、无 `onLearningEvent`、对 `exam.v1.*`/`memory.v1.*` 零写入）
 
 ### M2 看板页面、侧栏入口与一键动作
-- [ ] `components/ui/AppIcon.vue` 新增 `plan` 图标
-- [ ] `components/plan/*.vue` 页面与子组件 + `styles/themes.css` 适配
-- [ ] `App.vue` 接线（`Page += 'plan'`、侧栏首位、右键菜单、快捷键、`planDocuments`、`openDocumentAt`、`runPlanAction`、三个一次性 ref）
-- [ ] `ExamPage.vue`：`initialDocId` / `initialRequirement` / `focus-applied`
-- [ ] `MaterialsPage.vue`：`initialQuery` / `query-applied`（及补齐 `defineExpose({ focusSearch })`）
-- [ ] `ChatModePage.vue`：`initialPrompt` / `prompt-applied`
-- [ ] `settings/model.ts`：快捷键 `plan` 与冲突安全迁移
-- [ ] 单测：`plan-surfaces.test.mjs`、`settings.test.mjs` 增补 2 项
-- [ ] 停下来向用户交付 M2 手动走查清单（A1–A10）
+- [x] `components/ui/AppIcon.vue` 新增 `plan` 图标
+- [x] `components/plan/*.vue` 8 个组件（`PlanPage`、`PlanSidebar`、`PlanEditor`、`PlanOverview`、`PlanToday`、`PlanTasks`、`PlanWeakCard`、`PlanEmpty`）+ `styles/themes.css` 暖色/草稿覆写
+- [x] `App.vue` 接线（`Page += 'plan'`、侧栏首位、右键菜单、快捷键、`planDocuments`、`openDocumentAt`、`pendingJump`、`runPlanAction`、三个一次性 ref）
+- [x] `ExamPage.vue`：`initialDocId` / `initialRequirement` / `focus-applied`（遵守 `examBusy()`，总行数 313 ≤ 350）
+- [x] `MaterialsPage.vue`：`initialQuery` / `query-applied`（并补齐 `defineExpose({ focusSearch })`）
+- [x] `ChatModePage.vue`：`initialPrompt` / `prompt-applied`（仅预填 `draft`，不自动发送）
+- [x] `settings/model.ts`：快捷键 `plan`（`Ctrl+Shift+KeyP`）与冲突安全迁移
+- [x] 单测：`plan-surfaces.test.mjs`（5 项）、`settings.test.mjs` 增补 2 项
+- [x] 红线自查通过（`backend/` 零改动、`package.json` 版本号未改、兼容名未改、`planDocuments` 无 `path`、无 `v-html`/`<a>`/`:global`）
+- [x] 已停下来向用户交付 M2 手动走查清单（A1–A10），等待反馈
+
+### 已有提交记录（`feat/plan-and-ocr`）
+- `d62ac21` `docs: 添加学习规划与 OCR 改造方案及进度日志`
+- `ec6fe8b` `feat(plan): 学习规划数据模型、离线规则与状态机`（M1）
+- `2d46308` `feat(plan): 学习规划页面与侧栏入口`（M2a）
+- 本提交 `feat(plan): 今日建议一键直达阅读、测试、对话与资料检索`（M2b）
 
 ### M3 AI 规划智能体
 - [ ] 待开始
@@ -110,11 +118,11 @@
 4. **`MaterialsPage.vue` 缺少 `defineExpose({ focusSearch })`**：`App.vue` L1744 调用 `materialsPage.value?.focusSearch?.()`，但 `MaterialsPage.vue` 当前只定义了 `focusSearch()` 函数而未 expose。M2b 改 `MaterialsPage.vue` 时顺手补上 `defineExpose({ focusSearch })`。
 5. **`ExamPage.vue` 行数测试上限**：既有单测 `exam-surfaces.test.mjs` 断言 `ExamPage.vue` 不超过 350 行（现 298 行）。M2b 新增 `initialDocId` / `initialRequirement` 逻辑将保持精简，控制在 320 行以内。
 6. **全局 checkbox 样式为 iOS 开关**：`styles.css` L142 将所有 `input[type='checkbox']` 渲染为 38×23px 的开关。决定：看板任务勾选框使用 `<button type="button" role="checkbox" :aria-checked="...">`，视觉更贴合待办勾选且保留完整键盘/无障碍语义。
+7. **`App.vue` 的 `pendingJump` 消费时机**：首次冷打开 PDF 时，`watch(reader)` 触发早于 PDF 解析完成，`goToPage` 需在 `cacheReader` 的 `ready` 回调里消费（复用已打开的标签页则同时兜底于 `watch(reader)`）；此外 `showDocument` 内部会调用 `pauseReader()`，因此 `pauseReader` / `leaveFocus` 仅在 `active.value?.id === pendingJump.id` 时才清空 `pendingJump`，避免刚设置的跳页意图在开书瞬间被清掉。
 
 ---
 
 ## 下一步
 
-1. 完成 **M2a**：`AppIcon.vue`、`components/plan/*.vue`、`styles/themes.css`、`settings/model.ts`、`App.vue` 入口与快捷键，跑通三件套并提交。
-2. 完成 **M2b**：`ExamPage.vue`、`MaterialsPage.vue`、`ChatModePage.vue` 一次性跳转 props + `runPlanAction` / `openDocumentAt` + `plan-surfaces.test.mjs` / `settings.test.mjs` 增补，跑通三件套并提交。
-3. **停下来向用户交付 M2 汇报与 A1–A10 手动走查清单**。
+1. 等待用户按 A1–A10 走查清单手工体验 M2 看板并反馈（若有视觉或交互微调先修）。
+2. 进入 **M3（AI 规划智能体）**：`ai/usage.ts`（`'plan'`）、`plan/prompts.ts`、`ai/plan.ts`、`plan/index.ts` 注入 AI、`PlanPage.vue` 打开 `PlanToday` 的 `:show-ai="true"`、`plan-ai.test.mjs`。M3 完成后停在「必停节点 2」请用户用真实 API Key 手工生成 3 次验证。

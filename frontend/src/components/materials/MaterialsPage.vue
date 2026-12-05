@@ -7,11 +7,12 @@ import { materials } from '../../materials/index.ts'
 import type { MaterialLink } from '../../materials/types.ts'
 import { relativeTime } from '../../memory/prompts.ts'
 
-const props = defineProps<{ settingsVersion: number }>()
+const props = defineProps<{ settingsVersion: number; initialQuery?: string }>()
 const emit = defineEmits<{
   settings: []
   notify: [text: string]
   'open-document': [id: string]
+  'query-applied': []
 }>()
 
 const EXAMPLES = ['计算机网络 期末试卷', '线代 课后答案', '数据库 期中', '概率论 笔记', '编译原理 课件']
@@ -31,12 +32,23 @@ function focusSearch() {
   input.value?.select()
 }
 
+function applyInitialQuery() {
+  const q = props.initialQuery?.trim()
+  if (!q) return
+  state.draft = q
+  void materials.submit(q)
+  emit('query-applied')
+}
+
 onMounted(async () => {
   await materials.init()
-  focusSearch()
+  if (props.initialQuery?.trim()) applyInitialQuery()
+  else focusSearch()
 })
+watch(() => props.initialQuery, q => { if (q?.trim()) applyInitialQuery() })
 watch(() => props.settingsVersion, () => materials.refreshRerankAvailability())
 onBeforeUnmount(() => materials.dispose())
+defineExpose({ focusSearch })
 
 const withinMinute = computed(() => {
   const synced = status.value.syncedAt

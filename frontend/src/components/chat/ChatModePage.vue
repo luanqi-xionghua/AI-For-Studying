@@ -29,8 +29,9 @@ const props = defineProps<{
   libraryDocs?: PickableDoc[]
   settingsVersion: number
   initialScope?: MemoryScope | null
+  initialPrompt?: string
 }>()
-const emit = defineEmits<{ settings: []; memory: []; notify: [text: string]; 'scope-applied': [] }>()
+const emit = defineEmits<{ settings: []; memory: []; notify: [text: string]; 'scope-applied': []; 'prompt-applied': [] }>()
 
 const RAIL_BREAKPOINT = 860
 const settings = ref<any>(loadAiSettings())
@@ -184,6 +185,7 @@ onMounted(async () => {
   await ensureMemory()
   void probeAttachments(current)
   if (!appliedInitial.value && props.initialScope) applyInitialScope()
+  if (props.initialPrompt) applyInitialPrompt()
   focus()
 })
 onBeforeUnmount(() => {
@@ -197,7 +199,17 @@ function applyInitialScope() {
   applyScope(props.initialScope)
   emit('scope-applied')
 }
-watch(() => [chat.state.ready, props.initialScope], () => { if (chat.state.ready && !appliedInitial.value && props.initialScope) applyInitialScope() })
+function applyInitialPrompt() {
+  if (!props.initialPrompt) return
+  updateDraft(props.initialPrompt)
+  emit('prompt-applied')
+  focus()
+}
+watch(() => [chat.state.ready, props.initialScope, props.initialPrompt], () => {
+  if (!chat.state.ready) return
+  if (!appliedInitial.value && props.initialScope) applyInitialScope()
+  if (props.initialPrompt) applyInitialPrompt()
+})
 
 function notifyAttach(text: string) {
   attachNotice.value = text

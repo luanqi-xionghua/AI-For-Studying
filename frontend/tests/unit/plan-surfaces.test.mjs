@@ -60,3 +60,33 @@ test('plan surfaces: 图标与快捷键已登记', () => {
   assert.ok(settingsModel.includes("plan: 'Ctrl+Shift+KeyP'"))
   assert.ok(settingsModel.includes("{ action: 'plan', label: '打开学习规划' }"))
 })
+
+test('plan surfaces: 一键直达阅读、模拟测试、对话与资料检索已正确接线', () => {
+  const app = source('App.vue')
+  assert.ok(app.includes('async function openDocumentAt('))
+  assert.ok(app.includes('pendingJump'))
+  assert.ok(app.includes(':initial-prompt="planChatPrompt"'))
+  assert.ok(app.includes(':initial-query="materialsQuery"'))
+  assert.ok(app.includes(':initial-doc-id="examFocus?.docId"'))
+  assert.ok(app.includes(':initial-requirement="examFocus?.focus"'))
+
+  const examPage = source('components/exam/ExamPage.vue')
+  assert.ok(examPage.includes('initialDocId?: string'))
+  assert.ok(examPage.includes('initialRequirement?: string'))
+  assert.ok(examPage.includes('examBusy()'))
+  assert.ok(examPage.includes("'focus-applied'"))
+  assert.ok(examPage.includes('模拟测试进行中，已保留当前试卷'))
+
+  const materialsPage = source('components/materials/MaterialsPage.vue')
+  assert.ok(materialsPage.includes('initialQuery?: string'))
+  assert.ok(materialsPage.includes("'query-applied'"))
+  assert.ok(materialsPage.includes('materials.submit(q)'))
+  assert.ok(materialsPage.includes('defineExpose({ focusSearch })'))
+
+  const chatPage = source('components/chat/ChatModePage.vue')
+  assert.ok(chatPage.includes('initialPrompt?: string'))
+  assert.ok(chatPage.includes("'prompt-applied'"))
+  const promptBody = /function applyInitialPrompt\(\)\s*\{([\s\S]*?)\n\}/.exec(chatPage)?.[1] || ''
+  assert.ok(promptBody.includes('updateDraft(props.initialPrompt)'), '对话页必须预填草稿')
+  assert.ok(!promptBody.includes('send('), '对话页只能预填，不能自动发送')
+})
