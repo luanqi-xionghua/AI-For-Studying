@@ -2,6 +2,7 @@
 import { computed, ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { lazy } from '../../ui/lazy'
 import AppIcon from '../ui/AppIcon.vue'
+import ConfirmDialog from '../ui/ConfirmDialog.vue'
 import AssistantMark from '../assistant/AssistantMark.vue'
 import ManifoldDoodle from '../layout/ManifoldDoodle.vue'
 import { SCENES } from '../../sketch/manifolds'
@@ -11,6 +12,7 @@ import { vLiquidSelection } from '../../ui/liquid-selection'
 import { useSettings, defaultPreferences, normalizePreferences, preferenceErrors, importBackgroundImage, defaultCaptureQuestions, newCaptureQuestion, quickPromptLabelLength, limitQuickPromptLabel, QUICK_PROMPT_LABEL_LIMIT, QUICK_PROMPT_QUESTION_LIMIT, CAPTURE_QUESTION_MIN, CAPTURE_QUESTION_MAX, BACKDROPS, UI_STYLES, isGlassStyle, SKETCH_ANSWER_FONTS, AVATARS, GREETING_STYLES, GLASS_LEGIBILITY, GLASS_TINTS, MAX_GREETING_CHARS, MAX_CUSTOM_FONTS, fontChoices, MAX_AVATAR_CHARS, validAvatarImage, UI_FONTS, READING_FONTS, MAX_GALLERY, SHORTCUTS, DEFAULT_SHORTCUTS, shortcutLabel, shortcutFromEvent, shortcutFromWheelEvent, type AppPreferences, type BackdropPreset, type BackgroundImage, type ShortcutAction } from '../../settings'
 import { library } from '../../sdk'
 import { flushStorage, freezeStorage, unfreezeStorage } from '../../shared/storage-gate'
+import { ensureOcrStatus, ocr, ocrState, refreshOcrStatus } from '../../ocr/index.ts'
 
 type Tab = 'appearance' | 'reading' | 'shortcuts' | 'ai' | 'updates' | 'library'
 const props = withDefaults(defineProps<{ initialTab?: Tab }>(), { initialTab: 'appearance' })
@@ -47,6 +49,65 @@ let imageRequest = 0
 const status = ref('')
 const libraryStatus = ref('')
 const libraryBusy = ref(false)
+const ocrClearConfirm = ref(false)
+const ocrClearNote = ref('')
+
+function formatOcrLang(tag: string): string {
+  const low = tag.toLowerCase()
+  if (low.startsWith('zh-hans')) return '中文（简体）'
+  if (low.startsWith('zh-hant')) return '中文（繁体）'
+  if (low.startsWith('en')) return 'English'
+  if (low.startsWith('ja')) return '日本語'
+  return tag
+}
+const ocrStatusText = computed(() => {
+  if (ocrState.loadingStatus && !ocrState.status) return '正在检测系统识别组件…'
+  const st = ocrState.status
+  if (!st) return '未检测'
+  if (!st.available) {
+    if (st.reason === 'OCR_NO_LANGUAGE') return '未找到中文识别组件'
+    if (st.reason === 'OCR_DB') return '不可用：识别缓存异常'
+    return '不可用：未找到 Windows OCR 组件'
+  }
+  const labels = [...new Set(st.languages.map(formatOcrLang))]
+  const base = `可用 · 识别语言：${labels.join('、') || st.languages.join('、')}`
+  return st.zhHans ? base : `${base}（未找到中文识别组件）`
+})
+const ocrNeedsLangSetting = computed(() => {
+  const st = ocrState.status
+  return Boolean(st && (st.reason === 'OCR_NO_LANGUAGE' || (st.available && !st.zhHans)))
+})
+function formatOcrBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 B'
+  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`
+}
+const ocrCacheSummary = computed(() => {
+  const st = ocrState.status
+  if (!st) return '已缓存 — 页'
+  return `已缓存 ${st.cachePages.toLocaleString()} 页，占用 ${formatOcrBytes(st.cacheBytes)}`
+})
+watch(tab, value => {
+  if (value === 'library') void ensureOcrStatus(false)
+}, { immediate: true })
+async function recheckOcr() {
+  ocrClearNote.value = ''
+  await refreshOcrStatus(true)
+}
+async function openWindowsLanguageSettings() {
+  try { await ocr.openLanguageSettings() }
+  catch (cause: any) { ocrClearNote.value = cause?.message || '无法打开 Windows 语言设置。' }
+}
+async function confirmClearOcrCache() {
+  ocrClearConfirm.value = false
+  ocrClearNote.value = ''
+  try {
+    await ocr.clearCache()
+    ocrClearNote.value = '已清空全部识别缓存。'
+  } catch (cause: any) {
+    ocrClearNote.value = `清空失败：${cause?.message || String(cause)}`
+  }
+}
 const recording = ref<ShortcutAction | null>(null)
 const captureError = ref('')
 const composingLabel = ref<string | null>(null)
@@ -466,6 +527,38 @@ function dialogKeydown(event: KeyboardEvent) {
               <button type="button" :disabled="libraryBusy" @click="importLibraryBackup"><AppIcon name="history" :size="16" />恢复文档库备份</button>
             </div>
             <p v-if="libraryStatus" class="settings-error" role="status">{{ libraryStatus }}</p>
+
+            <h3 class="section-heading">扫描版识别（OCR）</h3>
+            <div class="settings-group">
+              <div class="setting-row ocr-status-row">
+                <span class="ocr-status-text">{{ ocrStatusText }}</span>
+                <div class="ocr-row-actions">
+                  <button v-if="ocrNeedsLangSetting" type="button" class="text-action" @click="openWindowsLanguageSettings">打开 Windows 语言设置</button>
+                  <button type="button" class="text-action" :disabled="ocrState.loadingStatus" @click="recheckOcr">{{ ocrState.loadingStatus ? '检测中…' : '重新检测' }}</button>
+                </div>
+              </div>
+              <label class="setting-check">
+                <input type="checkbox" :checked="ocrState.prefs.autoPage" aria-label="阅读到扫描页时自动识别当前页" @change="ocr.updatePrefs({ autoPage: ($event.target as HTMLInputElement).checked })" />
+                <span>阅读到扫描页时自动识别当前页</span>
+              </label>
+              <label class="setting-check">
+                <input type="checkbox" :checked="ocrState.prefs.searchLibrary" aria-label="在文档库搜索中包含识别文字" @change="ocr.updatePrefs({ searchLibrary: ($event.target as HTMLInputElement).checked })" />
+                <span>在文档库搜索中包含识别文字</span>
+              </label>
+              <label class="setting-row">
+                <span>后台识别占用</span>
+                <select :value="ocrState.prefs.cpu" aria-label="后台识别占用" @change="ocr.updatePrefs({ cpu: ($event.target as HTMLSelectElement).value === 'normal' ? 'normal' : 'low' })">
+                  <option value="low">低（推荐）</option>
+                  <option value="normal">正常</option>
+                </select>
+              </label>
+              <div class="setting-row ocr-cache-row">
+                <span>{{ ocrCacheSummary }}</span>
+                <button type="button" class="text-action ocr-clear-btn" :disabled="ocrState.busyClear" @click="ocrClearConfirm = true">{{ ocrState.busyClear ? '清空中…' : '清空识别缓存' }}</button>
+              </div>
+            </div>
+            <p v-if="ocrClearNote" class="settings-help" role="status">{{ ocrClearNote }}</p>
+            <p class="settings-help">识别结果只保存在本机缓存中，不包含在资料库备份里，清空后可随时重新识别。</p>
           </template>
           <UpdateSettings v-if="ready && tab === 'updates'" v-model:auto-check="draft.updates.autoCheck" v-model:prerelease="draft.updates.prerelease" :disabled="saving" />
           <AiSettings v-if="ready && aiVisited" v-show="tab === 'ai'" ref="aiSettings" embedded />
@@ -515,6 +608,15 @@ function dialogKeydown(event: KeyboardEvent) {
       </div>
       <footer class="settings-footer"><button v-if="tab !== 'ai' && tab !== 'library'" class="text-action" @click="resetTab" :disabled="saving || importingImage || !ready">恢复默认</button><span class="footer-space"></span><button @click="close" :disabled="saving || libraryBusy">关闭</button><button v-if="tab !== 'library'" class="settings-save" @click="save" :disabled="saving || importingImage || composingLabel !== null || !ready || !!errors.length">{{ saving ? '保存中…' : '保存' }}</button></footer>
     </section>
+    <ConfirmDialog
+      v-if="ocrClearConfirm"
+      title="清空识别缓存"
+      message="将删除所有已缓存的扫描版 PDF 识别文字。原 PDF 与文档库备份不受影响，之后阅读到扫描页时可随时重新识别。"
+      confirm-label="清空缓存"
+      danger
+      @confirm="confirmClearOcrCache"
+      @cancel="ocrClearConfirm = false"
+    />
   </div>
 </template>
 
@@ -555,6 +657,10 @@ button{color:var(--control-ink)}
 .settings-tabs button.selected:hover:not(:disabled){background-color:var(--control-selected-hover);color:var(--control-ink)}
 .library-backup-actions{display:flex;flex-wrap:wrap;gap:10px}
 .library-backup-actions button{display:inline-flex;align-items:center;gap:8px}
+.ocr-status-row,.ocr-cache-row{flex-wrap:wrap;gap:8px 12px}
+.ocr-status-text{flex:1;min-width:180px;color:var(--control-ink)}
+.ocr-row-actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.ocr-clear-btn{color:var(--danger)}
 .settings-tabs.has-indicator button.selected,.settings-tabs.has-indicator button.selected:hover:not(:disabled){background:transparent;box-shadow:none}
 .settings-content{flex:1;min-width:0;overflow:auto;padding:14px 26px 26px 22px;-webkit-mask-image:linear-gradient(180deg,transparent 0,#000 14px,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(180deg,transparent 0,#000 14px,#000 calc(100% - 14px),transparent 100%)}
 .settings-content h3{font-size:12px;font-weight:600;letter-spacing:.3px;color:var(--muted);margin:6px 0 8px 14px}

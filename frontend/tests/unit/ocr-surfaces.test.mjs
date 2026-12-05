@@ -52,3 +52,13 @@ test('ocr surfaces: App.vue 与 plan/index.ts 已接入 ocrEnabled 与右键复�
   assert.ok(planIndex.includes('isOcrAvailable'))
   assert.ok(planIndex.includes('ocr.probe'))
 })
+
+test('ocr surfaces: SettingsDialog.vue 文档库页包含扫描版识别分组与清空确认', () => {
+  const dlg = source('components/settings/SettingsDialog.vue')
+  assert.ok(dlg.includes('扫描版识别（OCR）'))
+  assert.ok(dlg.includes('阅读到扫描页时自动识别当前页'))
+  assert.ok(dlg.includes('在文档库搜索中包含识别文字'))
+  assert.ok(dlg.includes('清空识别缓存'))
+  assert.ok(dlg.includes('<ConfirmDialog'))
+  assert.ok(dlg.includes('不包含在资料库备份里'))
+})
