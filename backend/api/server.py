@@ -14,6 +14,7 @@ from ..runtime.harness import Harness
 from ..services.exams import ExamError, ExamExports, encode_markdown, suggested_filename
 from ..services.library import Library
 from ..services.materials import Materials
+from ..services.ocr import Ocr
 from ..services.tempdocs import TempDocs
 from ..services.updates import Updates
 from ..core.applog import AppLog
@@ -26,6 +27,10 @@ TEMP = {"temp_doc_pick", "temp_doc_prepare", "temp_doc_read", "temp_doc_release"
 MATERIAL = {"material_status", "material_sync", "material_cancel",
             "material_search", "material_open", "material_clear"}
 EXAM = {"exam_export"}
+OCR = {
+    "ocr_status", "ocr_probe", "ocr_page", "ocr_pages", "ocr_batch",
+    "ocr_cancel", "ocr_clear", "ocr_search", "ocr_open_language_settings",
+}
 # 页面上报的错误种类（见 frontend/src/ui/error-log.ts）；其余一律记成 other。
 CLIENT_LOG_KINDS = {"error", "unhandledrejection", "chunk-load", "resource", "vue",
                     "recovered", "boot", "other"}
@@ -155,6 +160,7 @@ class DesktopService:
             self.client, self.lib.root, self.emit, lambda: self.gui("quit", {})
         )
         self.materials = Materials(self.client, self.lib, self.lib.root, self.emit)
+        self.ocr = Ocr(self.lib, self.lib.root, self.emit, self.log)
         self.runner = web.AppRunner(self.app, access_log=None, shutdown_timeout=5)
         await self.runner.setup()
         await web.SockSite(self.runner, sock).start()
@@ -316,6 +322,8 @@ class DesktopService:
                     if cmd in TEMP
                     else self.materials
                     if cmd in MATERIAL
+                    else self.ocr
+                    if cmd in OCR
                     else None
                 )
                 if owner is None:
@@ -357,6 +365,7 @@ class DesktopService:
         await self.ai.close()
         await self.up.update_cancel()
         await self.materials.material_cancel()
+        await self.ocr.ocr_cancel()
 
     async def close(self):
         if self.ws is not None:
@@ -364,6 +373,7 @@ class DesktopService:
         await self.clear()
         self.temp.shutdown()
         self.materials.close()
+        self.ocr.close()
         await self.runner.cleanup()
         await self.client.close()
         self.log.close()
