@@ -356,3 +356,25 @@ test('unknown font choices fall back to the system and interface fonts', () => {
   assert.equal(preferences.appearance.readingFont, 'wenkai')
   assert.ok(preferenceErrors({ ...preferences, appearance: { ...preferences.appearance, readingFont: 'nope' } }).includes('请选择有效阅读字体。'))
 })
+
+test('upgrading legacy settings without plan shortcut disables plan instead of resetting custom bindings on Ctrl+Shift+P conflict', () => {
+  const legacy = defaultPreferences()
+  delete legacy.shortcuts.plan
+  legacy.shortcuts.capture = 'Ctrl+Shift+KeyP'
+  legacy.shortcuts.search = 'Alt+KeyK'
+  const upgraded = normalizePreferences(legacy)
+  assert.equal(upgraded.shortcuts.plan, '')
+  assert.equal(upgraded.shortcuts.capture, 'Ctrl+Shift+KeyP')
+  assert.equal(upgraded.shortcuts.search, 'Alt+KeyK')
+  assert.equal(preferenceErrors(upgraded).length, 0)
+})
+
+test('upgrading legacy settings without plan shortcut adopts default Ctrl+Shift+KeyP when there is no conflict', () => {
+  const legacy = defaultPreferences()
+  delete legacy.shortcuts.plan
+  legacy.shortcuts.capture = 'Alt+Shift+KeyG'
+  const upgraded = normalizePreferences(legacy)
+  assert.equal(upgraded.shortcuts.plan, 'Ctrl+Shift+KeyP')
+  assert.equal(upgraded.shortcuts.capture, 'Alt+Shift+KeyG')
+  assert.equal(preferenceErrors(upgraded).length, 0)
+})

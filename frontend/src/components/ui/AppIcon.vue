@@ -7,6 +7,7 @@ const paths: Record<string, string> = {
   search: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13z M16 16l5 5',
   discover: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M15.5 8.5l-2 5-5 2 2-5z',
   exam: 'M5 3h10l4 4v14H5z M15 3v4h4 M8 10h8 M8 14h5 M8.5 18l1.5 1.5 3-3',
+  plan: 'M4 5h16v15H4z M4 9h16 M8 3v4 M16 3v4 M8.5 14.5l2 2 4-4',
   plus: 'M12 5v14 M5 12h14',
   arrow: 'M14 6l-6 6 6 6',
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2',

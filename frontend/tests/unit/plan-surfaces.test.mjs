@@ -1,0 +1,62 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, readdirSync } from 'node:fs'
+
+const source = relative => readFileSync(new URL('../../src/' + relative, import.meta.url), 'utf8')
+const planSources = readdirSync(new URL('../../src/plan/', import.meta.url)).filter(name => name.endsWith('.ts'))
+const planComponents = readdirSync(new URL('../../src/components/plan/', import.meta.url)).filter(name => name.endsWith('.vue'))
+
+test('plan surfaces: App.vue 已接上学习规划页、侧栏首位入口与不含 path 的 planDocuments', () => {
+  const app = source('App.vue')
+  assert.ok(app.includes("'plan'"))
+  assert.ok(app.includes("showPage('plan')"))
+  assert.ok(app.includes("lazy(() => import('./components/plan/PlanPage.vue')"))
+  assert.ok(app.includes("plan: '学习规划'"))
+  assert.ok(app.includes('planPage.value?.focusSearch?.()'))
+  assert.ok(app.includes("case 'plan':"))
+
+  // mode-nav 中「学习规划」是第一个按钮
+  const navStart = app.indexOf('class="workspace-nav mode-nav"')
+  assert.ok(navStart >= 0, '未找到 mode-nav')
+  const navEnd = app.indexOf('</nav>', navStart)
+  const navHtml = app.slice(navStart, navEnd)
+  const firstBtn = navHtml.match(/<button[\s\S]*?<\/button>/)?.[0] || ''
+  assert.ok(firstBtn.includes("showPage('plan')") && firstBtn.includes('学习规划'), 'mode-nav 第一个按钮必须是学习规划')
+
+  // planDocuments 不包含 path 字段
+  const pdMatch = app.match(/const planDocuments = computed\(\(\) =>[\s\S]*?\)\)/)?.[0] || ''
+  assert.ok(pdMatch.length > 0, '未找到 planDocuments')
+  assert.ok(!/\bpath\b/.test(pdMatch), 'planDocuments 不能包含本机 path')
+})
+
+test('plan surfaces: components/plan/*.vue 不含 fetch / v-html / <a> / :global(x) .y', () => {
+  assert.ok(planComponents.length >= 8)
+  for (const name of planComponents) {
+    const text = source(`components/plan/${name}`)
+    for (const forbidden of ['fetch(', 'XMLHttpRequest', 'new WebSocket', 'window.open', 'location.href', 'v-html', '<a ']) {
+      assert.ok(!text.includes(forbidden), `components/plan/${name} 不应包含 ${forbidden}`)
+    }
+    assert.doesNotMatch(text, /:global\([^)]*\)\s*[.#:[a-z]/i, `components/plan/${name} 禁止 :global(x) .y 写法`)
+  }
+})
+
+test('plan surfaces: plan/*.ts 纯层不 import sdk，且整个 plan 目录不订阅 onLearningEvent', () => {
+  for (const name of planSources) {
+    const text = source(`plan/${name}`)
+    assert.ok(!text.includes('onLearningEvent'), `plan/${name} 不得订阅 onLearningEvent`)
+    assert.ok(!text.includes('fetch('), `plan/${name} 不应包含 fetch(`)
+    if (name !== 'index.ts') {
+      for (const forbidden of ["from '../sdk", "from '../ai/complete", "from '../ai/settings", "from '../settings"]) {
+        assert.ok(!text.includes(forbidden), `plan/${name} 不应 import ${forbidden}`)
+      }
+    }
+  }
+  assert.ok(source('plan/index.ts').includes('joinStorageGate'), 'plan/index.ts 必须接入 joinStorageGate')
+})
+
+test('plan surfaces: 图标与快捷键已登记', () => {
+  assert.ok(source('components/ui/AppIcon.vue').includes('plan:'))
+  const settingsModel = source('settings/model.ts')
+  assert.ok(settingsModel.includes("plan: 'Ctrl+Shift+KeyP'"))
+  assert.ok(settingsModel.includes("{ action: 'plan', label: '打开学习规划' }"))
+})

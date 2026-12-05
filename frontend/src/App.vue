@@ -38,6 +38,7 @@ import { saveFailures, retrySave } from './ui/save-errors'
 import { setActiveMemoryDocument } from './ai/memory-context'
 import { emitLearningEvent } from './memory/events'
 import type { MemoryScope } from './memory/types'
+import type { PlanAction } from './plan/types'
 import { chatBusy } from './chat'
 import { examBusy } from './exam/activity'
 // 懒加载组件一律经 lazy()：加载态、自动重试、chunk 失败时刷新或给出错误卡片，并写本机日志（见 ui/lazy.ts）。
@@ -55,10 +56,12 @@ const ChatModePage = lazy(() => import('./components/chat/ChatModePage.vue'), { 
 const MemoryPage = lazy(() => import('./components/memory/MemoryPage.vue'), { name: '记忆管理' })
 const MaterialsPage = lazy(() => import('./components/materials/MaterialsPage.vue'), { name: '资料检索' })
 const ExamPage = lazy(() => import('./components/exam/ExamPage.vue'), { name: '模拟测试' })
+const PlanPage = lazy(() => import('./components/plan/PlanPage.vue'), { name: '学习规划' })
 const chatPage = ref<{ focusPrompt?: () => void }>()
 const memoryPage = ref<{ focusSearch?: () => void }>()
 const materialsPage = ref<{ focusSearch?: () => void }>()
 const examPage = ref<{ focusSearch?: () => void }>()
+const planPage = ref<{ focusSearch?: () => void } | null>(null)
 const props = defineProps<{ startupError?: string }>()
 const { preferences, effectiveAppearance, save: savePreferences } = useSettings()
 
@@ -113,6 +116,10 @@ const libraryIndex = computed(() => documents.value.map(doc => ({ id: doc.id, ti
 // 对话模式的文档库附件选择：多带类型、页数与原文件状态（记忆范围选择器仍用 libraryIndex）。
 const chatDocuments = computed(() => documents.value.map(doc => ({
   id: doc.id, title: doc.name, kind: doc.kind, size: doc.size, pageCount: doc.pageCount, sourceMissing: doc.sourceMissing === true,
+})))
+// 学习规划看板只消费阅读进度与元信息，不包含本机 path。
+const planDocuments = computed(() => documents.value.map(doc => ({
+  id: doc.id, name: doc.name, kind: doc.kind, page: doc.page, pageCount: doc.pageCount, progress: doc.progress, lastOpenedAt: doc.lastOpenedAt, sourceMissing: doc.sourceMissing,
 })))
 async function openConversationAt(target: { documentId: string; conversationId: string }) {
   const shown = stagePaneIds.value.find(id => sourceId(id) === target.documentId)
@@ -511,10 +518,10 @@ function toggleLibrary() {
 }
 
 // ---- 整页视图：对话模式与记忆管理 --------------------------------------------
-type Page = 'library' | 'chat' | 'memory' | 'materials' | 'exam'
+type Page = 'library' | 'plan' | 'chat' | 'memory' | 'materials' | 'exam'
 const page = ref<Page>('library')
-const PAGE_TITLES: Record<Exclude<Page, 'library'>, string> = { chat: '对话模式', memory: '记忆管理', materials: '资料检索', exam: '模拟测试' }
-const PAGE_ICONS: Record<Exclude<Page, 'library'>, string> = { chat: 'chat-more', memory: 'branch', materials: 'discover', exam: 'exam' }
+const PAGE_TITLES: Record<Exclude<Page, 'library'>, string> = { plan: '学习规划', chat: '对话模式', memory: '记忆管理', materials: '资料检索', exam: '模拟测试' }
+const PAGE_ICONS: Record<Exclude<Page, 'library'>, string> = { plan: 'plan', chat: 'chat-more', memory: 'branch', materials: 'discover', exam: 'exam' }
 const settingsVersion = ref(0)
 const chatScope = shallowRef<MemoryScope | null>(null)
 const memoryDocuments = computed(() => documents.value.map(doc => ({ id: doc.id, title: doc.name, kind: doc.kind })))
@@ -531,6 +538,9 @@ function showPage(next: Page) {
 function returnToReading() { const doc = lastActive.value || tabs.value.at(-1)?.doc; if (doc) void openDocument(doc) }
 function openChatWithScope(scope: MemoryScope) { chatScope.value = scope; showPage('chat') }
 function openDocumentById(id: string) { const doc = tabDoc(id) || documents.value.find(item => item.id === id); if (doc) void openDocument(doc) }
+function runPlanAction(action: PlanAction) {
+  if ('docId' in action && action.docId) openDocumentById(action.docId)
+}
 function examImported(_doc: Doc) { void refresh() }
 
 // ---- 记忆引擎不进首屏包，第一次用到时才加载。 ---------------------------------
@@ -1242,6 +1252,7 @@ function appContextMenu(event: MouseEvent) {
     items.push({ label: '设置', icon: 'settings', hint: shortcut('settings'), separator: Boolean(target.closest('.reader-pane')), action: () => openSettings() })
   } else {
     items.push({ label: '加入文档', icon: 'plus', hint: shortcut('import'), action: openImport })
+    items.push({ label: '学习规划', icon: 'plan', disabled: page.value === 'plan', action: () => showPage('plan') })
     items.push({ label: '对话模式', icon: 'chat-more', disabled: page.value === 'chat', action: () => showPage('chat') })
     items.push({ label: '记忆管理', icon: 'branch', disabled: page.value === 'memory', action: () => showPage('memory') })
     items.push({ label: '资料检索', icon: 'discover', disabled: page.value === 'materials', action: () => showPage('materials') })
@@ -1743,8 +1754,10 @@ function keydown(event: KeyboardEvent) {
       else if (page.value === 'chat') chatPage.value?.focusPrompt?.()
       else if (page.value === 'materials') materialsPage.value?.focusSearch?.()
       else if (page.value === 'exam') examPage.value?.focusSearch?.()
+      else if (page.value === 'plan') planPage.value?.focusSearch?.()
       else search.value?.focus()
       break
+    case 'plan': showPage('plan'); break
     case 'search':
       focusSearchPending = true
       page.value = 'library'
@@ -1902,6 +1915,7 @@ onBeforeUnmount(() => { document.removeEventListener('mouseup', autoTranslate); 
       <div class="tag-heading"><p class="sidebar-label">标签</p><AppIcon name="tag" :size="14" /></div>
       <nav v-liquid-selection="{ radius: 'var(--r-control)' }" class="tag-nav" aria-label="文档标签"><button v-for="tag in tags" :key="tag" :class="{ selected: page === 'library' && tagFilter === tag }" @click="chooseTag(tag)"><span class="tag-dot"></span>{{ tag }}<span>{{ documents.filter(doc => doc.tags.includes(tag)).length }}</span></button><p v-if="!tags.length" class="tag-empty">可在文档详情中添加标签。</p></nav>
       <nav v-liquid-selection="{ radius: 'var(--r-control)' }" class="workspace-nav mode-nav" aria-label="对话与记忆">
+        <button :class="{ selected: page === 'plan' }" :aria-current="page === 'plan' ? 'page' : undefined" data-tip="制定备考计划、倒计时与每日复习清单" @click="showPage('plan')"><AppIcon name="plan" :size="18" />学习规划</button>
         <button :class="{ selected: page === 'chat' }" :aria-current="page === 'chat' ? 'page' : undefined" data-tip="不打开文档，直接和模型对话，可以带上学习记忆" @click="showPage('chat')"><AppIcon name="chat-more" :size="18" />对话模式</button>
         <button :class="{ selected: page === 'memory' }" :aria-current="page === 'memory' ? 'page' : undefined" data-tip="查看和管理文档记忆与全局记忆" @click="showPage('memory')"><AppIcon name="branch" :size="18" />记忆管理</button>
         <button :class="{ selected: page === 'materials' }" :aria-current="page === 'materials' ? 'page' : undefined" data-tip="按课程和关键词查找公开的试卷、答案、笔记和课件" @click="showPage('materials')"><AppIcon name="discover" :size="18" />资料检索</button>
@@ -1982,6 +1996,9 @@ onBeforeUnmount(() => { document.removeEventListener('mouseup', autoTranslate); 
         <div v-if="band.box.value" class="rubber-band-box" :style="{ left: `${band.box.value.left}px`, top: `${band.box.value.top}px`, width: `${band.box.value.width}px`, height: `${band.box.value.height}px` }" aria-hidden="true"></div>
       </div>
 
+      </Transition>
+      <Transition name="view">
+        <PlanPage v-if="page === 'plan' && !active" ref="planPage" key="plan" :documents="planDocuments" :settings-version="settingsVersion" @action="runPlanAction" @import="openImport" @settings="openSettings('ai')" @notify="notify" />
       </Transition>
       <Transition name="view">
         <ChatModePage v-if="page === 'chat' && !active" ref="chatPage" key="chat" :documents="libraryIndex" :library-docs="chatDocuments" :settings-version="settingsVersion" :initial-scope="chatScope" @scope-applied="chatScope = null" @settings="openSettings('ai')" @memory="showPage('memory')" @notify="notify" />
