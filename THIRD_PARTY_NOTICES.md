@@ -5,6 +5,7 @@
 - PDF.js / pdfjs-dist 6.4.299 用于本地 PDF 阅读。前端构建保留 `vendor/pdfjs/LICENSE`，以及 CMaps、标准字体、色彩和 WebAssembly 资源附带的许可文本。
 - KaTeX 0.19.0 用于本地公式排版；MIT 许可在前端构建时复制到 `vendor/KaTeX-LICENSE.txt`。
 - 桌面窗口和 WebEngine 来自 PySide6 / Qt；Python 依赖列于 `backend/requirements.txt`。分发二进制前应核对实际打包的组件与各自附带的许可、声明文件。
+- PyWinRT（`winrt-runtime` 及 `winrt-Windows.*` 投影绑定，MIT 许可）用于在 Windows 上调用系统内置的 `Windows.Media.Ocr` 能力实现扫描版 PDF 本地离线文字识别；系统 OCR 引擎组件本身随 Windows 提供，不随本项目分发。
 - Word、WPS、LibreOffice 均由用户单独安装，不随本项目分发。
 - 发布用的安装包由 NSIS（zlib/libpng 许可）生成；安装目录里附带本项目的 `LICENSE.txt` 和本文件。PySide6 / Qt 按 LGPL-3.0 使用，未修改其源码。
 
