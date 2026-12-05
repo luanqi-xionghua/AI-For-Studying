@@ -479,7 +479,15 @@ export async function sendChat(descriptor: { id: string; title: string; kind: st
           const page = await documentSession.document.tool('pdf_view', { page: documentSession.seed.info.currentPage, block_id: null })
           signal.throwIfAborted()
           history.at(-1)!.images = [page.dataUrl]; user.images = [page.dataUrl]; state.messages.at(-2)!.images = [page.dataUrl]
-        } else if (documentSession.seed.seed.noTextPages?.length) throw new Error('当前页没有文字层，所选模型不支持图片。请切换图片模型或手动提供文字。')
+        } else if (documentSession.seed.seed.noTextPages?.length) {
+          const ocrMod = await import('../ocr/index.ts').catch(() => null)
+          const ocrStatus = ocrMod?.ocrState.status
+          if (ocrStatus?.available) {
+            throw new Error('当前页未识别到文字（可能是插图页），所选模型不支持图片。请切换图片模型或手动提供文字。')
+          }
+          const why = ocrStatus?.reason === 'OCR_NO_LANGUAGE' ? '未找到中文识别组件' : ocrStatus?.reason === 'OCR_DB' ? '识别缓存异常' : '未启用或缺少系统识别组件'
+          throw new Error(`当前页没有文字层，且本机文字识别不可用（${why}）。请切换图片模型，或在 设置 → 文档库 → 扫描版识别 中处理。`)
+        }
       }
       let retained = 0
       for (const message of [...state.messages].reverse()) { retained += (message.images || []).reduce((sum, image) => sum + image.length, 0); if (retained > 8 * 1024 * 1024) message.images = [] }

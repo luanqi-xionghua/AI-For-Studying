@@ -340,6 +340,8 @@ export type ExamAiDeps = {
   now(): number
   setTimer(fn: () => void, ms: number): unknown
   clearTimer(handle: unknown): void
+  /** 可选：判定文档库 PDF 是否为扫描版且本机 OCR 不可用（M6 启用 'scanned' 退出码）。 */
+  isScannedWithoutOcr?(docId: string): Promise<boolean>
   /** 可选：调试记录去处。不传时用 consoleDebugSink（受 localStorage 开关控制）。 */
   debug?(record: ExamDebugRecord): void
 }
@@ -487,6 +489,18 @@ export function createExamCalls(deps: ExamAiDeps) {
       onProgress: (value: string) => hooks.onProgress(value),
     }
     const grounded = Boolean(input.grounded && input.source?.context)
+    if (grounded && input.doc.kind === 'pdf' && !input.connection.vision && deps.isScannedWithoutOcr) {
+      try {
+        if (await deps.isScannedWithoutOcr(input.doc.id)) {
+          timeout.done()
+          return {
+            ok: false,
+            code: 'scanned',
+            error: '这本书是扫描版，没有文字层，且本机文字识别不可用。请切换支持图片的模型，或在 设置 → 文档库 → 扫描版识别 中检查本机识别状态。',
+          }
+        }
+      } catch { /* 探测失败不阻断正常出题流程 */ }
+    }
     try {
       if (grounded) {
         session = await deps.createSession(
@@ -695,6 +709,11 @@ const defaultCalls = createExamCalls({
   now: () => Date.now(),
   setTimer: (fn, ms) => setTimeout(fn, ms),
   clearTimer: handle => clearTimeout(handle as ReturnType<typeof setTimeout>),
+  isScannedWithoutOcr: async docId => {
+    const { ensureOcrStatus, ocr } = await import('../ocr/index.ts')
+    const [status, probed] = await Promise.all([ensureOcrStatus(false), ocr.probe(docId)])
+    return Boolean(probed && !probed.encrypted && probed.verdict === 'scanned' && !status?.available)
+  },
 })
 
 export const runPlanCall = defaultCalls.runPlanCall

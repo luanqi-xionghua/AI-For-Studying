@@ -62,3 +62,16 @@ test('ocr surfaces: SettingsDialog.vue 文档库页包含扫描版识别分组�
   assert.ok(dlg.includes('<ConfirmDialog'))
   assert.ok(dlg.includes('不包含在资料库备份里'))
 })
+
+test('ocr surfaces: ai-context.mjs 对临时文档（descriptor.read）不附加 ocr，且接入 session/chat/exam', () => {
+  const aiContext = source('document/ai-context.mjs')
+  assert.ok(aiContext.includes('!descriptor.read'), 'ai-context.mjs 必须对临时文档跳过 OCR')
+  assert.ok(aiContext.includes("descriptor.kind === 'pdf'"), 'ai-context.mjs 只对 PDF 附加 OCR')
+  const session = source('document/session.mjs')
+  assert.ok(session.includes('ocr: context.ocr'), 'session.mjs 必须把 context.ocr 传入 DocumentService')
+  const chat = source('components/chat/ChatModePage.vue')
+  assert.ok(chat.includes('ocr.probe'), 'ChatModePage.vue 必须接入 24 页抽样探测')
+  assert.ok(chat.includes('将使用本机识别'), 'ChatModePage.vue 必须展示扫描版识别提示')
+  const examSetup = source('components/exam/ExamSetupPanel.vue')
+  assert.ok(examSetup.includes('ocr.probe'), 'ExamSetupPanel.vue 必须提示扫描版书出题说明')
+})

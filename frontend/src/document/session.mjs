@@ -4,7 +4,7 @@ import { MarkdownService, MARKDOWN_INSTRUCTIONS } from './markdown-service.mjs';
 export async function createDocumentSession(context, descriptor, limits, vision, onEvidence, signal) {
   const id = crypto.randomUUID();
   const service = context.pdf
-    ? new DocumentService(context.pdf, { name: descriptor.title }, () => context.page || 1, (page, rect, signal) => renderDocumentImage(context.pdf, page, rect, signal))
+    ? new DocumentService(context.pdf, { name: descriptor.title }, () => context.page || 1, (page, rect, signal) => renderDocumentImage(context.pdf, page, rect, signal), undefined, { ocr: context.ocr })
     : new MarkdownService(context.text || '', descriptor.title);
   const anchor = context.pdf ? context.selection?.page || context.page || 1 : Math.max(1, Math.ceil((context.line || context.selection?.line || context.page || 1) / 80));
   const abort = () => service.close();

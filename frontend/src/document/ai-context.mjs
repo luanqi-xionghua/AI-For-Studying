@@ -17,6 +17,14 @@ export async function openAiContext(descriptor, snapshot, signal) {
   try {
     const pdf = await task.promise;
     signal.throwIfAborted();
-    return { context: { ...snapshot, pdf }, close };
+    let ocr = null;
+    // 临时文档（descriptor.read 存在）与 Word 文档不附加 OCR；仅文档库 PDF 复用共享 OcrSource。
+    if (!descriptor.read && descriptor.kind === 'pdf' && descriptor.id) {
+      try {
+        const mod = await import('../ocr/index.ts');
+        ocr = await mod.ocrSourceFor(descriptor.id);
+      } catch { ocr = null; }
+    }
+    return { context: { ...snapshot, pdf, ocr }, close };
   } catch (error) { await close(); throw error; }
 }

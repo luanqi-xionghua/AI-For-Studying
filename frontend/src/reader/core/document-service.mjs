@@ -2,36 +2,58 @@ import { validateToolCall } from '../../shared/document-tools.mjs';
 import { normalizeDocumentLimits } from '../../shared/document-limits.mjs';
 import { TextIndex, textBlocks, rankBlocks } from './text-index.mjs';
 import { destinationPage } from './geometry.mjs';
+import { OCR_LIMITS } from '../../ocr/types.ts';
+import { visibleChars } from '../../ocr/probe.ts';
+import { compose } from '../../ocr/synth.ts';
 
 const pause = () => new Promise(resolve => setTimeout(resolve, 0));
 export class DocumentService {
-  constructor(pdf, source, currentPage, viewPage, canCleanup = () => false) {
+  constructor(pdf, source, currentPage, viewPage, canCleanup = () => false, options = {}) {
     this.pdf = pdf; this.source = source; this.currentPage = currentPage; this.viewPage = viewPage;
     this.index = new TextIndex(); this.loading = new Map(); this.sessions = new Map(); this.closed = false;
     this.canCleanup = canCleanup;
+    this.ocr = options?.ocr || null;
+    this.ocrPages = new Set();
   }
-  close() { this.closed = true; for (const session of this.sessions.values()) session.controller.abort(); this.sessions.clear(); this.index.clear(); this.loading.clear(); }
+  close() { this.closed = true; for (const session of this.sessions.values()) session.controller.abort(); this.sessions.clear(); this.index.clear(); this.loading.clear(); this.ocrPages.clear(); }
   assert(session) {
     session.controller.signal.throwIfAborted();
     if (this.closed) throw new Error('文档已关闭或切换。');
     if (Date.now() - session.created > 10 * 60000) { this.end(session.id); throw new Error('PDF 阅读请求已过期。'); }
   }
   end(id) { const session = this.sessions.get(id); session?.controller.abort(); this.sessions.delete(id); return { closed: true }; }
-  async blocks(page, session) {
+  async blocks(page, session, { live = false } = {}) {
     this.assert(session);
     const cached = this.index.get(page); if (cached) return cached;
-    if (!this.loading.has(page)) {
+    const key = `${page}:${live ? 1 : 0}`;
+    if (!this.loading.has(key)) {
       const work = (async () => {
         const pdfPage = await this.pdf.getPage(page);
         const content = await pdfPage.getTextContent();
         if (this.closed) throw new Error('文档已切换。');
-        const blocks = textBlocks(content, page, pdfPage.getViewport({ scale: 1 }).width);
+        const viewport = pdfPage.getViewport({ scale: 1 });
+        let effective = content, pending = false;
+        if (this.ocr && visibleChars(content.items) <= OCR_LIMITS.textlessMaxChars) {
+          let ocr = await this.ocr.cached(page);
+          if (!ocr && live && session.ocrLive < OCR_LIMITS.livePagesPerSession) {
+            session.ocrLive++;
+            ocr = await this.ocr.recognize(page, session.controller.signal);
+          }
+          if (this.closed) throw new Error('文档已切换。');
+          if (ocr?.status === 'ok') {
+            effective = { ...content, items: compose(content.items, ocr, viewport).items };
+            this.ocrPages.add(page);
+          } else if (!ocr) {
+            pending = true;
+          }
+        }
+        const blocks = textBlocks(effective, page, viewport.width);
         if (this.canCleanup(page)) pdfPage.cleanup?.();
-        return this.index.add(page, blocks);
-      })().finally(() => this.loading.delete(page));
-      this.loading.set(page, work);
+        return pending ? blocks : this.index.add(page, blocks);
+      })().finally(() => this.loading.delete(key));
+      this.loading.set(key, work);
     }
-    const value = await this.loading.get(page); this.assert(session); return value;
+    const value = await this.loading.get(key); this.assert(session); return value;
   }
   async metadata(session, offset = 0) {
     if (!this.metadataPromise) this.metadataPromise = (async () => {
@@ -58,7 +80,7 @@ export class DocumentService {
     const nearbyOutline = ordered.slice(Math.max(0, at - 1), Math.max(0, at - 1) + 4);
     return { name: this.source.name || 'PDF', pages: this.pdf.numPages, currentPage: session.anchor,
       pageLabel: data.labels?.[session.anchor - 1] || null, outline, nearbyOutline, nextOutlineOffset: offset + outline.length < data.entries.length ? offset + outline.length : null,
-      outlineTruncated: data.entries.length >= 400, textNotice: '文字可能丢失公式排版；扫描页可能没有可检索文字。PDF 页码是从 1 开始的物理页序。' };
+      outlineTruncated: data.entries.length >= 400, textNotice: '文字可能丢失公式排版；扫描页可能没有可检索文字。PDF 页码是从 1 开始的物理页序。' + (this.ocr ? ' 扫描页的文字来自本机识别，可能有错字；关键结论请对照原页图像（pdf_view）。' : '') };
   }
   remaining(session) {
     const limits = session.limits;
@@ -71,7 +93,7 @@ export class DocumentService {
     if (this.sessions.has(id) || this.sessions.size >= 4) throw new Error('PDF 阅读连接过多，请停止其他对话后重试。');
     anchor = Number.isInteger(anchor) && anchor >= 1 && anchor <= this.pdf.numPages ? anchor : this.currentPage();
     const limits = Object.freeze(normalizeDocumentLimits(requestedLimits));
-    const session = { id, anchor, limits, vision: vision === true, created: Date.now(), controller: new AbortController(), pages: new Set(), chars: 0, calls: 0, images: 0, evidence: new Map(), prefix: 'S' + id.replaceAll('-', '').slice(0, 6), busy: false };
+    const session = { id, anchor, limits, vision: vision === true, created: Date.now(), controller: new AbortController(), pages: new Set(), chars: 0, calls: 0, images: 0, ocrLive: 0, evidence: new Map(), prefix: 'S' + id.replaceAll('-', '').slice(0, 6), busy: false };
     this.sessions.set(id, session);
     try {
       const info = await this.metadata(session);
@@ -88,7 +110,7 @@ export class DocumentService {
     const key = page + ':' + block.blockId;
     if (!session.evidence.has(key)) session.evidence.set(key, session.prefix + '-' + (session.evidence.size + 1));
     session.pages.add(page); session.chars += text.length;
-    return { sourceId: session.evidence.get(key), page, pageLabel: this.labels?.[page - 1] || null, blockId: block.blockId, text, rect: block.rect, truncated: text.length < block.text.length };
+    return { sourceId: session.evidence.get(key), page, pageLabel: this.labels?.[page - 1] || null, blockId: block.blockId, text, rect: block.rect, truncated: text.length < block.text.length, ocr: this.ocrPages.has(page) };
   }
   async read(session, args, maximum = 9000) {
     const limits = session.limits;
@@ -96,7 +118,7 @@ export class DocumentService {
     const evidence = []; let count = 0, truncated = false, noText = [];
     for (let page = args.start_page; page <= (args.end_page ?? args.start_page); page++) {
       if (!session.pages.has(page) && session.pages.size >= limits.pages) { truncated = true; break; }
-      const blocks = await this.blocks(page, session);
+      const blocks = await this.blocks(page, session, { live: true });
       if (!blocks.length) noText.push(page);
       let selected = blocks;
       if (args.anchor_rect?.space === 'pdf-points' && ['x', 'y', 'width', 'height'].every(key => Number.isFinite(args.anchor_rect[key]))) {

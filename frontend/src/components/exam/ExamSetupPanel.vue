@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 准备区：选书（搜索 + 单选）、模型抽屉、出题要求、题型配比、开始按钮、最近的试卷。 */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import AppIcon from '../ui/AppIcon.vue'
 import ModelPicker from '../assistant/ModelPicker.vue'
 import { loadAiSettings } from '../../ai/settings.mjs'
@@ -45,6 +45,24 @@ const preview = computed(() => {
   return '将生成 20 题 · 每题 10 分 · 满分 200。出题前先读目录和前几页判断学科：理工类用 A（单选 10 · 多选 4 · 大题 6），文科类用 B（单选 12 · 多选 3 · 大题 5），判断不了用 C（单选 12 · 多选 4 · 大题 4）。难度 易 5 / 中 10 / 难 5。'
 })
 const recent = props.exam.recent
+const ocrScannedNote = ref('')
+let probeSeq = 0
+
+watch(() => state.setup.docId, async docId => {
+  const seq = ++probeSeq
+  ocrScannedNote.value = ''
+  const doc = props.documents.find(item => item.id === docId)
+  if (!doc || doc.kind !== 'pdf' || doc.sourceMissing) return
+  try {
+    const { ensureOcrStatus, ocr } = await import('../../ocr/index.ts')
+    const [status, probed] = await Promise.all([ensureOcrStatus(false), ocr.probe(docId)])
+    if (seq !== probeSeq) return
+    if (!probed || probed.encrypted || probed.verdict !== 'scanned') return
+    ocrScannedNote.value = status?.available
+      ? '这本书是扫描版。出题时会自动识别用到的页（每批最多 3 页）；先在阅读器中「识别全书」可以让出题覆盖更全。'
+      : '这本书是扫描版，且本机文字识别不可用。请切换支持图片的模型，或在 设置 → 文档库 → 扫描版识别 中添加中文识别组件。'
+  } catch { /* OCR 探测失败时静默忽略 */ }
+}, { immediate: true })
 
 function docText(doc: DocItem): string {
   if (doc.kind === 'markdown') return 'Markdown'
@@ -131,6 +149,7 @@ defineExpose({ focusSearch })
       <p class="exam-preview">{{ preview }}</p>
       <p class="exam-hint">出题要求里写明了各题型的题数时，以要求为准。</p>
       <p class="exam-hint">出题时，这本书里被检索到的段落、学习记忆摘要和出题要求会发给你配置的模型服务商；不会发送整本书。一套题大约要调用模型 5–9 次。</p>
+      <p v-if="ocrScannedNote" class="page-note exam-ocr-note" role="status">{{ ocrScannedNote }}</p>
       <button type="button" class="exam-start" :disabled="Boolean(props.exam.startBlocker.value)"
               :data-tip="props.exam.startBlocker.value || undefined" @click="props.exam.start()">
         开始出题

@@ -270,7 +270,12 @@ function libraryInfo(docId?: string) {
 function noTextMessage(title: string) {
   return `《${title}》是扫描件、没有文字层，当前模型不支持图片：请换识图模型。`
 }
-/** 打开一次文档，检查加密与「有没有文字层」；加密的时报错文案由 friendlyDocError 统一转写。 */
+const ocrAttachDocs = ref<Record<string, boolean>>({})
+const ocrAttachmentNote = computed(() => {
+  const names = attachments.value.filter(doc => ocrAttachDocs.value[doc.id]).map(doc => `《${doc.title}》`)
+  return names.length ? `扫描版：${names.join('、')}将使用本机识别` : ''
+})
+/** 打开一次文档，检查加密与「有没有文字层」；封面为图片的文档库 PDF 会做 24 页抽样避免误判。 */
 async function probeDocument(doc: ChatDocAttachment): Promise<ChatDocRuntime> {
   const { openAiContext } = await import('../../document/ai-context.mjs')
   const controller = new AbortController()
@@ -280,7 +285,30 @@ async function probeDocument(doc: ChatDocAttachment): Promise<ChatDocRuntime> {
     const page = await resource.context.pdf.getPage(1)
     const content = await page.getTextContent()
     const hasText = (content.items || []).some((item: any) => typeof item?.str === 'string' && item.str.trim())
-    if (hasText) return { status: 'ready' }
+    if (hasText) {
+      delete ocrAttachDocs.value[doc.id]
+      return { status: 'ready' }
+    }
+    // 文档库 PDF 第 1 页无文字（如图片封面）：改走 24 页抽样判定，避免误判正常电子书。
+    if (doc.source === 'library' && doc.kind === 'pdf' && doc.docId) {
+      try {
+        const { ensureOcrStatus, ocr } = await import('../../ocr/index.ts')
+        const [status, probed] = await Promise.all([ensureOcrStatus(false), ocr.probe(doc.docId)])
+        if (probed && !probed.encrypted) {
+          if (probed.verdict === 'text') {
+            delete ocrAttachDocs.value[doc.id]
+            return { status: 'ready' }
+          }
+          if (probed.verdict === 'scanned' || probed.verdict === 'mixed') {
+            if (status?.available) {
+              ocrAttachDocs.value = { ...ocrAttachDocs.value, [doc.id]: true }
+              return { status: 'ready', noText: false }
+            }
+          }
+        }
+      } catch { /* OCR 探测不可用时按原有逻辑回退 */ }
+    }
+    delete ocrAttachDocs.value[doc.id]
     return vision.value
       ? { status: 'ready', noText: true }
       : { status: 'error', noText: true, error: noTextMessage(doc.title) }
@@ -566,6 +594,7 @@ defineExpose({ focusPrompt })
               @remove-all="removeAllImages"
               @remove-doc="removeDocument"
             />
+            <p v-if="ocrAttachmentNote" class="chat-ocr-note">{{ ocrAttachmentNote }}</p>
           </template>
           <template #scope>
             <MemoryScopePicker up :scope="effectiveScope" :documents="props.documents" :memory-ids="memoryIds" :global-has-content="globalHasContent" :disabled="Boolean(currentBusy)" @update:scope="applyScope" @manage="emit('memory')" />
@@ -651,4 +680,5 @@ defineExpose({ focusPrompt })
 .attach-button[aria-disabled="true"]:hover { background: none; color: var(--muted); }
 .attach-file { display: none; }
 .attach-host { position: relative; display: inline-flex; }
+.chat-ocr-note { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
 </style>
