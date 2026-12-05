@@ -132,6 +132,10 @@ function handleAddMilestone(input: AddMilestoneInput): void { void planState.add
 function handleToggleMilestone(id: string): void { void planState.toggleMilestone(id) }
 function handleRemoveMilestone(id: string): void { void planState.removeMilestone(id) }
 function handleToggleSuggestion(id: string): void { void planState.toggleSuggestionDone(id) }
+async function handleAdoptMilestones(): Promise<void> {
+  const added = await planState.adoptAiMilestones()
+  emit('notify', added > 0 ? `已采纳 ${added} 个建议里程碑。` : '建议里程碑已在列表中。')
+}
 
 function focusSearch(): void {
   tasksRef.value?.focusSearch?.()
@@ -203,14 +207,14 @@ defineExpose({ focusSearch })
           :suggestions="state.suggestions"
           :ai="state.plan.ai"
           :ai-state="state.ai"
-          :show-ai="false"
+          :show-ai="true"
           :readonly="state.readonly"
           :frozen="frozen"
           @action="emit('action', $event)"
           @toggle-done="handleToggleSuggestion"
           @generate-ai="planState.generateAi()"
           @cancel-ai="planState.cancelAi()"
-          @adopt-milestones="planState.adoptAiMilestones()"
+          @adopt-milestones="handleAdoptMilestones"
           @settings="emit('settings')"
         />
       </div>

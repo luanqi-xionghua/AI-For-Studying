@@ -20,6 +20,7 @@ import {
 } from './normalize.ts'
 import { candidates, pickSuggestions } from './rules.ts'
 import { buildSnapshot, digestExam } from './aggregate.ts'
+import { planInputHash } from './prompts.ts'
 import type { PlanStore } from './storage.ts'
 
 export type PlanStateDeps = {
@@ -874,6 +875,14 @@ export function createPlanState(deps: PlanStateDeps) {
     if (!state.plan || !state.snapshot || !canMutate()) return null
     refreshAiAvailability()
     if (!deps.ai || !deps.ai.available().ok) return null
+    const input = buildAiInput(state.plan, state.snapshot)
+    const hash = planInputHash(input)
+    // 同输入且仍在当天：直接复用已生成的 AI 规划，不重复消耗额度
+    if (state.plan.ai && state.plan.ai.inputHash === hash && localDay(state.plan.ai.at) === input.today) {
+      state.ai.status = 'ok'
+      state.ai.message = '今日学习状态未变化，已复用本次 AI 规划'
+      return state.plan.ai
+    }
     const now = deps.now()
     if (state.ai.at > 0 && now - state.ai.at < PLAN_LIMITS.aiCooldownMs) {
       state.ai.status = 'cooldown'
@@ -887,7 +896,6 @@ export function createPlanState(deps: PlanStateDeps) {
     state.ai.status = 'running'
     state.ai.message = '正在根据你的进度与薄弱点生成建议…'
     try {
-      const input = buildAiInput(state.plan, state.snapshot)
       const result = await deps.ai.generate(input, controller.signal)
       if (controller.signal.aborted || state.plan?.id !== planId) return null
       const ok = await mutateCurrentPlan(plan => {

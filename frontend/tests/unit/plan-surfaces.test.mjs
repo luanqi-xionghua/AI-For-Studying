@@ -54,11 +54,16 @@ test('plan surfaces: plan/*.ts 纯层不 import sdk，且整个 plan 目录不�
   assert.ok(source('plan/index.ts').includes('joinStorageGate'), 'plan/index.ts 必须接入 joinStorageGate')
 })
 
-test('plan surfaces: 图标与快捷键已登记', () => {
+test('plan surfaces: 图标、快捷键与 AI 用量分类已登记', () => {
   assert.ok(source('components/ui/AppIcon.vue').includes('plan:'))
   const settingsModel = source('settings/model.ts')
   assert.ok(settingsModel.includes("plan: 'Ctrl+Shift+KeyP'"))
   assert.ok(settingsModel.includes("{ action: 'plan', label: '打开学习规划' }"))
+  assert.ok(source('ai/usage.ts').includes("plan: '学习规划'"))
+  const aiPlan = source('ai/plan.ts')
+  for (const forbidden of ['fetch(', "from '../sdk", "from './complete", "from './settings"]) {
+    assert.ok(!aiPlan.includes(forbidden), `ai/plan.ts 不应包含 ${forbidden}`)
+  }
 })
 
 test('plan surfaces: 一键直达阅读、模拟测试、对话与资料检索已正确接线', () => {

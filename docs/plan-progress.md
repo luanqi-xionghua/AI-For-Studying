@@ -44,14 +44,13 @@
 
 ## 当前状态
 
-- **当前里程碑**：M2 已完成（停在「必停节点 1」等待用户手工走查 A1–A10）
+- **当前里程碑**：M3 已完成（停在「必停节点 2」等待用户真实 API Key 手工生成 3 次验证，及「节点 5」联网安装 pywinrt 做 M4-0 技术验证的确认）
 - **分支**：`feat/plan-and-ocr`（基于 `main@f37cfaf`，v1.3.0）
 - **版本文件**：未改动（仍为 `1.3.0`）
-- **最新测试数字（M2 完成后）**：
-  - 前端单测：`npm.cmd --prefix frontend test` → **722/722** 通过（基线 690 + M1 25 + M2 7）
+- **最新测试数字（M3 完成后）**：
+  - 前端单测：`npm.cmd --prefix frontend test` → **728/728** 通过（基线 690 + M1 25 + M2 7 + M3 6）
   - 前端构建：`npm.cmd --prefix frontend run build` → 通过（`vue-tsc --noEmit` + `vite build`）
   - 后端单测：`.\.venv\Scripts\python.exe -m unittest discover -s backend/tests -t . -v` → **Ran 109 tests, OK (skipped=1)**
-  - Qt 临时库冒烟：`.\.venv\Scripts\python.exe backend\main.py --smoke` → **退出码 0**
   - v1.3.0 安装包大小基线：`196,905,352 B`
 
 ---
@@ -90,14 +89,22 @@
 - [x] 红线自查通过（`backend/` 零改动、`package.json` 版本号未改、兼容名未改、`planDocuments` 无 `path`、无 `v-html`/`<a>`/`:global`）
 - [x] 已停下来向用户交付 M2 手动走查清单（A1–A10），等待反馈
 
+### M3 AI 规划智能体
+- [x] `frontend/src/ai/usage.ts`：`UsageKind` 加 `'plan'`，`USAGE_KINDS.plan = '学习规划'`
+- [x] `frontend/src/plan/prompts.ts`：`PLAN_SYSTEM`、`buildPlanPrompt`、`planInputHash`（书目 D1…Dn 编号化，无 docId/path，备注用 `<<<备注…备注>>>` 隔离）
+- [x] `frontend/src/ai/plan.ts`：`createPlanAi({ complete, settings })`、`parsePlanJson`、`validatePlanAi`（60 s 超时、6000 字中止、未知书丢弃、越界 pages 退回上次页、晚于考试里程碑拒收、URL 剥离、< 3 条动作回退）
+- [x] `frontend/src/plan/state.ts`：同日同 `inputHash` 复用 + 60 s 冷却 + 静默回退保留本地建议
+- [x] `frontend/src/plan/index.ts` 与 `PlanPage.vue` / `PlanToday.vue`：注入真实 AI、启用 AI 规划卡片与「采纳全部里程碑」反馈
+- [x] 单测：`frontend/tests/unit/plan-ai.test.mjs`（6 项）+ `plan-surfaces.test.mjs` 增补 AI 边界检查
+- [x] 红线自查通过（`backend/` 仍零改动、`VERSION` 未改、无 `fetch(`、无路径泄漏）
+- [ ] 待用户使用真实 API Key 手工生成 3 次验收（节点 2）
+
 ### 已有提交记录（`feat/plan-and-ocr`）
 - `d62ac21` `docs: 添加学习规划与 OCR 改造方案及进度日志`
 - `ec6fe8b` `feat(plan): 学习规划数据模型、离线规则与状态机`（M1）
 - `2d46308` `feat(plan): 学习规划页面与侧栏入口`（M2a）
-- 本提交 `feat(plan): 今日建议一键直达阅读、测试、对话与资料检索`（M2b）
-
-### M3 AI 规划智能体
-- [ ] 待开始
+- `27b56ef` `feat(plan): 今日建议一键直达阅读、测试、对话与资料检索`（M2b）
+- 本提交 `feat(plan): AI 规划（严格 JSON、校验与静默回退）`（M3）
 
 ### M4 OCR 后端（先做 M4-0 技术验证）
 - [ ] 待开始
@@ -124,5 +131,5 @@
 
 ## 下一步
 
-1. 等待用户按 A1–A10 走查清单手工体验 M2 看板并反馈（若有视觉或交互微调先修）。
-2. 进入 **M3（AI 规划智能体）**：`ai/usage.ts`（`'plan'`）、`plan/prompts.ts`、`ai/plan.ts`、`plan/index.ts` 注入 AI、`PlanPage.vue` 打开 `PlanToday` 的 `:show-ai="true"`、`plan-ai.test.mjs`。M3 完成后停在「必停节点 2」请用户用真实 API Key 手工生成 3 次验证。
+1. 用户使用真实 API Key 验证 M3（手工生成 3 次、查看 `/usage` 用量页、断网验证静默回退）。
+2. 获用户确认联网安装 `pywinrt` 7 个轻量系统绑定包（总 wheel < 0.5 MiB）后，进入 **M4-0 技术验证 spike**，完成后汇报 pywinrt 版本、导入名、旋转坐标误差与 10 页计时（p50 / p95）及否决门结论。

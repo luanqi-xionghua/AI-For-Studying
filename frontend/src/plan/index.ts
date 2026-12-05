@@ -4,6 +4,8 @@
  */
 
 import { library } from '../sdk'
+import { loadAiSettings } from '../ai/settings.mjs'
+import { createPlanAi } from '../ai/plan.ts'
 import { reportSaveFailure, clearSaveFailure } from '../ui/save-errors.ts'
 import { joinStorageGate } from '../shared/storage-gate.ts'
 import type { PlanDocInput, PlanUiPrefs } from './types.ts'
@@ -40,6 +42,11 @@ export const planState = createPlanState({
     },
     getSetting: key => library.getSetting(key),
   },
+  ai: createPlanAi({
+    complete: options => import('../ai/complete.ts').then(mod => mod.complete(options)),
+    settings: () => loadAiSettings(),
+    now: () => Date.now(),
+  }),
   now: () => Date.now(),
   uuid: () => crypto.randomUUID(),
   ocrEnabled: () => false,
