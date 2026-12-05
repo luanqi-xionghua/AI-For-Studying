@@ -44,14 +44,14 @@
 
 ## 当前状态
 
-- **当前里程碑**：M0 已完成，即将进入 M1
+- **当前里程碑**：M1 已完成，正在实施 M2a
 - **分支**：`feat/plan-and-ocr`（基于 `main@f37cfaf`，v1.3.0）
 - **版本文件**：未改动（仍为 `1.3.0`）
-- **基线测试数字**：
-  - 前端单测：`npm.cmd --prefix frontend test` → **690/690** 通过
+- **最新测试数字（M1 后）**：
+  - 前端单测：`npm.cmd --prefix frontend test` → **715/715** 通过（基线 690 + 新增 25）
   - 前端构建：`npm.cmd --prefix frontend run build` → 通过（`vue-tsc --noEmit` + `vite build`）
   - 后端单测：`.\.venv\Scripts\python.exe -m unittest discover -s backend/tests -t . -v` → **Ran 109 tests, OK (skipped=1)**
-  - v1.3.0 安装包大小：`dist/release/YueqianXingqiong-1.3.0-setup.exe` = **196,905,352 B**（作为 M6 ≤ 198,500,000 B 基准对照）
+  - v1.3.0 安装包大小基线：`196,905,352 B`
 
 ---
 
@@ -67,14 +67,15 @@
 - [ ] 测试素材准备（扫描版教材/试卷/拍照 PDF/加密 PDF/图片封面 PDF）：延至 M4-0 / M5 前由用户按清单提供，不入库
 
 ### M1 学习规划：纯层与存储（无界面）
-- [ ] `frontend/src/plan/types.ts`
-- [ ] `frontend/src/plan/normalize.ts`
-- [ ] `frontend/src/plan/rules.ts`
-- [ ] `frontend/src/plan/aggregate.ts`
-- [ ] `frontend/src/plan/storage.ts`
-- [ ] `frontend/src/plan/state.ts`
-- [ ] `frontend/src/plan/index.ts`
-- [ ] 单测：`plan-normalize`、`plan-rules`、`plan-aggregate`、`plan-storage`、`plan-state`
+- [x] `frontend/src/plan/types.ts`
+- [x] `frontend/src/plan/normalize.ts`
+- [x] `frontend/src/plan/rules.ts`
+- [x] `frontend/src/plan/aggregate.ts`
+- [x] `frontend/src/plan/storage.ts`
+- [x] `frontend/src/plan/state.ts`
+- [x] `frontend/src/plan/index.ts`
+- [x] 单测：`plan-normalize`、`plan-rules`、`plan-aggregate`、`plan-storage`、`plan-state`（共 25 项全部通过）
+- [x] 红线自查通过（`library.py` 未改、settings 键合规、无 `onLearningEvent`、对 `exam.v1.*`/`memory.v1.*` 零写入）
 
 ### M2 看板页面、侧栏入口与一键动作
 - [ ] `components/ui/AppIcon.vue` 新增 `plan` 图标
@@ -114,5 +115,6 @@
 
 ## 下一步
 
-1. 提交本轮文档基线（仅包含 `docs/plan-study-dashboard-and-ocr.md` 与 `docs/plan-progress.md`）。
-2. 进入 **M1**：实现 `frontend/src/plan/{types,normalize,rules,aggregate,storage,state,index}.ts` 与 5 个单元测试文件，跑通三件套并提交。
+1. 完成 **M2a**：`AppIcon.vue`、`components/plan/*.vue`、`styles/themes.css`、`settings/model.ts`、`App.vue` 入口与快捷键，跑通三件套并提交。
+2. 完成 **M2b**：`ExamPage.vue`、`MaterialsPage.vue`、`ChatModePage.vue` 一次性跳转 props + `runPlanAction` / `openDocumentAt` + `plan-surfaces.test.mjs` / `settings.test.mjs` 增补，跑通三件套并提交。
+3. **停下来向用户交付 M2 汇报与 A1–A10 手动走查清单**。
