@@ -66,6 +66,8 @@ const props = defineProps<{ startupError?: string }>()
 const { preferences, effectiveAppearance, save: savePreferences } = useSettings()
 
 const documents = ref<Doc[]>([])
+const allDocuments = ref<Doc[]>([])
+const ocrSearchHits = ref<Record<string, number[]>>({})
 type CaptureFrame = { left: number; top: number; width: number; height: number }
 type DocumentSelection = { text: string; page: number; image?: string; imagePending?: Promise<string>; rect?: any; captureFrame?: CaptureFrame }
 type OpenTab = { doc: Doc; view?: any; selection?: DocumentSelection }
@@ -419,13 +421,54 @@ function updateLocal(doc: Doc) {
   const current = { ...doc, ...(open ? { page: open.page, pageCount: open.pageCount, progress: open.progress, lastOpenedAt: Math.max(open.lastOpenedAt, doc.lastOpenedAt) } : {}), ...pending }
   const index = documents.value.findIndex(item => item.id === doc.id)
   if (index >= 0) documents.value[index] = current
+  const allIndex = allDocuments.value.findIndex(item => item.id === doc.id)
+  if (allIndex >= 0) allDocuments.value[allIndex] = current
   for (const tab of tabs.value) if (tab.doc.id === doc.id) tab.doc = current
     else if (isCopy(tab.doc.id) && sourceId(tab.doc.id) === doc.id) tab.doc = { ...doc, id: tab.doc.id, page: tab.doc.page, pageCount: tab.doc.pageCount, progress: tab.doc.progress }
   if (active.value && sourceId(active.value.id) === doc.id) active.value = tabDoc(active.value.id) || active.value
 }
 async function refresh() {
   const epoch = ++listEpoch
-  try { const list = await library.list(query.value); if (epoch === listEpoch) { documents.value = list; if (!query.value) withMemory(api => api.syncMemoryDocuments(list)) } }
+  const term = query.value.trim()
+  try {
+    const ocrPromise = term
+      ? import('./ocr/index.ts')
+          .then(mod => (mod.ocrState.prefs.searchLibrary ? mod.ocrApi.search(term).catch(() => []) : []))
+          .catch(() => [])
+      : Promise.resolve([])
+    const [list, hits] = await Promise.all([library.list(query.value), ocrPromise])
+    if (epoch !== listEpoch) return
+    if (!term) {
+      allDocuments.value = list
+      ocrSearchHits.value = {}
+      documents.value = list
+      withMemory(api => api.syncMemoryDocuments(list))
+      return
+    }
+    const hitMap: Record<string, number[]> = {}
+    for (const hit of hits) {
+      if (hit?.docId && Array.isArray(hit.pages) && hit.pages.length) hitMap[hit.docId] = hit.pages
+    }
+    let merged = list
+    if (hits.length) {
+      const existing = new Set(list.map(doc => doc.id))
+      const missingIds = hits.map(hit => hit.docId).filter(id => !existing.has(id))
+      if (missingIds.length) {
+        if (!allDocuments.value.length) {
+          try {
+            const full = await library.list('')
+            if (epoch !== listEpoch) return
+            allDocuments.value = full
+          } catch { /* 全量补齐失败时仅保留已有列表 */ }
+        }
+        const byId = new Map(allDocuments.value.map(doc => [doc.id, doc]))
+        const extras = missingIds.map(id => byId.get(id)).filter((doc): doc is Doc => Boolean(doc))
+        if (extras.length) merged = [...list, ...extras]
+      }
+    }
+    ocrSearchHits.value = hitMap
+    documents.value = merged
+  }
   catch (error) { notify(`文档库加载失败：${reason(error)}`) }
   finally { loading.value = false }
 }
@@ -2029,7 +2072,7 @@ onBeforeUnmount(() => { document.removeEventListener('mouseup', autoTranslate); 
         <div v-else ref="collection" class="document-collection" :class="[display, { arrangeable: canArrange }]" :aria-description="canArrange ? '拖动卡片或按 Alt+方向键调整位置' : undefined">
           <article v-for="doc in visibleDocuments" :key="doc.id" class="document-card" :class="[doc.kind, { 'reorder-lifted': reorderLibrary.dragging.value === doc.id, picked: picked.has(doc.id), 'source-missing': doc.sourceMissing }]" :data-reorder-id="doc.id" tabindex="0" role="button" :aria-label="doc.sourceMissing ? `${doc.name}，原文件已移动` : `打开 ${doc.name}`" :aria-selected="picked.size ? picked.has(doc.id) : undefined" @click="cardClick($event, doc)" @keydown.enter="openDocument(doc)" @keydown="reorderLibrary.keydown($event, doc.id)" @pointerdown="reorderLibrary.pointerdown($event, doc.id)">
             <div class="document-cover" :class="{ 'has-image': covers.has(sourceId(doc.id)) }"><img v-if="covers.has(sourceId(doc.id))" class="cover-image" :class="covers.get(sourceId(doc.id))!.kind" :src="covers.get(sourceId(doc.id))!.image" alt="" draggable="false" /><template v-else><div class="cover-lines"><i></i><i></i><i></i><i></i></div><div class="document-type-icon"><AppIcon :name="kindIcon(doc.kind)" :size="display === 'list' ? 23 : 30" /></div></template><button class="card-star" :class="{ 'is-starred': doc.starred }" @click.stop="toggleStar(doc)" :data-tip="doc.starred ? '取消收藏' : '收藏文档'" :aria-label="doc.starred ? '取消收藏' : '收藏文档'"><AppIcon name="star" :size="17" /></button></div>
-            <div class="document-card-body"><div class="document-card-title"><h3 :data-tip="doc.name">{{ documentTitle(doc.name) }}</h3><span class="format-pill">{{ formatLabel(doc) }}</span></div><p class="document-meta">{{ size(doc.size) }}<span>·</span>{{ doc.lastOpenedAt ? `阅读于 ${date(doc.lastOpenedAt)}` : `加入于 ${date(doc.addedAt)}` }}<template v-if="doc.sourceMissing"><span class="source-missing-label">原文件已移动</span><button class="source-locate" @click.stop="relocateDocument(doc)">重新定位</button></template></p><div class="document-tags"><span v-for="tag in doc.tags.slice(0, 3)" :key="tag">{{ tag }}</span><span v-if="doc.tags.length > 3">+{{ doc.tags.length - 3 }}</span></div><div class="document-progress"><div><i :style="{ width: `${progressPercent(doc)}%` }"></i></div><span>{{ doc.progress ? `${progressPercent(doc)}%` : '未读' }}</span></div></div>
+            <div class="document-card-body"><div class="document-card-title"><h3 :data-tip="doc.name">{{ documentTitle(doc.name) }}</h3><span class="format-pill">{{ formatLabel(doc) }}</span></div><p class="document-meta">{{ size(doc.size) }}<span>·</span>{{ doc.lastOpenedAt ? `阅读于 ${date(doc.lastOpenedAt)}` : `加入于 ${date(doc.addedAt)}` }}<template v-if="doc.sourceMissing"><span class="source-missing-label">原文件已移动</span><button class="source-locate" @click.stop="relocateDocument(doc)">重新定位</button></template></p><button v-if="query.trim() && ocrSearchHits[doc.id]?.length" type="button" class="ocr-hit-pill" @click.stop="openDocumentAt(doc.id, ocrSearchHits[doc.id][0])">识别文字命中 · 第 {{ ocrSearchHits[doc.id].join('、') }} 页</button><div class="document-tags"><span v-for="tag in doc.tags.slice(0, 3)" :key="tag">{{ tag }}</span><span v-if="doc.tags.length > 3">+{{ doc.tags.length - 3 }}</span></div><div class="document-progress"><div><i :style="{ width: `${progressPercent(doc)}%` }"></i></div><span>{{ doc.progress ? `${progressPercent(doc)}%` : '未读' }}</span></div></div>
             <button class="card-remove icon-button" @click.stop="removeTarget = doc" data-tip="从文档库移除" aria-label="从文档库移除"><AppIcon name="trash" :size="15" /></button>
             <span v-if="picked.has(doc.id)" class="card-pick" aria-hidden="true"><AppIcon name="check" :size="13" /></span>
           </article>

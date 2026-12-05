@@ -60,6 +60,10 @@ const missingZhHans = computed(() =>
   props.status !== null && (props.status.reason === 'OCR_NO_LANGUAGE' || (props.status.available && !props.status.zhHans)),
 )
 const estMinutes = computed(() => Math.max(1, Math.ceil((props.totalPages || 1) / 60)))
+const batchBtnLabel = computed(() => {
+  if (props.batch && !props.batch.running && props.batch.phase === 'cancelled') return '继续识别全书'
+  return `识别全书（约 ${props.totalPages || '?'} 页）`
+})
 
 function requestBatch() {
   if (props.totalPages > 500 && !confirmLarge.value) {
@@ -132,6 +136,9 @@ function requestBatch() {
           <button type="button" class="ocr-btn" @click="emit('rerun')">
             <AppIcon name="retry" :size="13" />重新识别
           </button>
+          <button v-if="!isBatchActive && totalPages > 1" type="button" class="ocr-btn" @click="requestBatch">
+            {{ batch?.phase === 'cancelled' && !batch.running ? '继续识别全书' : '识别全书' }}
+          </button>
           <button v-if="showVision" type="button" class="ocr-btn ocr-primary" @click="emit('vision')">
             <AppIcon name="sparkle" :size="13" />高精度识别（AI）
           </button>
@@ -167,7 +174,7 @@ function requestBatch() {
         <div class="ocr-actions">
           <button type="button" class="ocr-btn ocr-primary" @click="emit('recognize')">识别本页</button>
           <button v-if="!isBatchActive" type="button" class="ocr-btn" @click="requestBatch">
-            识别全书（约 {{ totalPages || '?' }} 页）
+            {{ batchBtnLabel }}
           </button>
           <template v-if="missingZhHans">
             <button type="button" class="ocr-btn" @click="emit('open-lang')">打开 Windows 语言设置</button>

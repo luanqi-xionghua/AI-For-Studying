@@ -791,6 +791,13 @@
   background: var(--sticky-3);
 }
 
+:root[data-style='sketch'] .ocr-hit-pill {
+  background: var(--sticky-2);
+  color: var(--pencil);
+  border-color: var(--pencil-line, var(--hairline));
+  border-radius: 2px;
+}
+
 /* 用户的问题写在便利贴上；回答写在纸上。 */
 :root[data-style='sketch'] .user-question {
   background: var(--sticky);

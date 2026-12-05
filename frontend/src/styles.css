@@ -1514,6 +1514,28 @@ kbd {
   border-radius: var(--r-full);
 }
 
+.ocr-hit-pill {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--hairline));
+  border-radius: var(--r-full);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.ocr-hit-pill:hover {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
 .document-progress {
   display: flex;
   align-items: center;
@@ -1713,6 +1735,12 @@ kbd {
   margin-top: 2px;
   color: var(--surface-muted);
   font-size: 11px;
+}
+
+.list .ocr-hit-pill {
+  grid-column: 1;
+  margin-top: 4px;
+  justify-self: start;
 }
 
 .list .document-tags {
