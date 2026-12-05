@@ -147,19 +147,19 @@ flowchart LR
 
 ### 1.3 OCR 三条路线对比
 
-> 体积数据来自 PyPI 实测元数据（2026-12）；耗时与准确率是基于同类部署经验的**估计值**，M4-0 spike 用 §6.4 的固定样张实测后回填，验收门槛见 §5 M4。
+> 体积数据来自 PyPI 与本机 `.venv` 实测（2026-12）；路线 A 的耗时、坐标误差与稳定性已由 M4-0 spike 在本机实测回填（见下表与 §7），验收门槛见 §5 M4。
 
 | 维度 | **A. WinRT `Windows.Media.Ocr`**（推荐，默认引擎） | **B1. rapidocr + onnxruntime** | **B2. Tesseract** | **C. Harness 识图模型**（可选高精度） |
 | --- | --- | --- | --- | --- |
-| 新增 Python 依赖 | `winrt-runtime` 4.2.1（0.24 MiB，cp313）+ 6 个 `winrt-Windows.*` 纯 py 包（各 0.01–0.04 MiB）；渲染用已随包的 `Qt6Pdf.dll`，只需补 `PySide6.QtPdf`（≈0.25 MB） | `rapidocr-onnxruntime` 1.4.4 **要求 Python < 3.13，与 3.13.5 不兼容**；改用 `rapidocr` 3.10.0（26 MiB）+ `onnxruntime` 1.32.0（15.9 MiB）+ `opencv-python-headless` 5.1（≈45.6 MiB）+ `numpy` 2.5.5（12 MiB）+ `shapely` / `pillow` / `pyclipper` / `PyYAML` / `tqdm` ≈ **116 MiB wheel** | `pytesseract`（或直接 subprocess）+ 需随包 `tesseract.exe`、leptonica 等 DLL、`chi_sim` / `eng` traineddata | 无 |
-| 安装包体积增量 | **+≈0.6 MB**（解包 +≈1.5 MB） | **+80~120 MB**（解包 +250~300 MB），且要去掉 `--exclude-module=numpy` | +25~40 MB | 0 |
-| PyInstaller 复杂度 | 低：命名空间包 + 1 个原生扩展 `_winrt`；QtPdf 走 PySide6 官方 hook；加 hidden-import 兜底 + 打包后 `--ocr-smoke` 验证 | 高：onnxruntime DLL、opencv 二进制、模型文件 `--add-data`、numpy 解禁可能连带拉入其他重依赖 | 中：`--add-binary` 一整套原生文件 + tessdata | 无 |
+| 新增 Python 依赖 | `winrt-runtime` 4.2.1（cp313）+ 6 个 `winrt-Windows.*`（`4!10.0.28000.2957`）+ `typing-extensions` 4.16.0（零 numpy）；渲染用已随包的 `Qt6Pdf.dll`，只需补 `PySide6.QtPdf`（246 KiB） | `rapidocr-onnxruntime` 1.4.4 **要求 Python < 3.13，与 3.13.5 不兼容**；改用 `rapidocr` 3.10.0（26 MiB）+ `onnxruntime` 1.32.0（15.9 MiB）+ `opencv-python-headless` 5.1（≈45.6 MiB）+ `numpy` 2.5.5（12 MiB）+ `shapely` / `pillow` / `pyclipper` / `PyYAML` / `tqdm` ≈ **116 MiB wheel** | `pytesseract`（或直接 subprocess）+ 需随包 `tesseract.exe`、leptonica 等 DLL、`chi_sim` / `eng` traineddata | 无 |
+| 安装包体积增量 | **实测解包增量 ≈ 1.41 MiB**（`winrt/` 1.01 MiB + `QtPdf.pyd` 0.24 MiB + `typing_extensions` 0.16 MiB，不含 `.pyi` 后约 1.1 MiB；远低于 3 MB 上限） | **+80~120 MB**（解包 +250~300 MB），且要去掉 `--exclude-module=numpy` | +25~40 MB | 0 |
+| PyInstaller 复杂度 | 低：`winrt-runtime 4.2.1` 自带官方 hook `winrt/__pyinstaller/hook-winrt.py`（自动收集 `_table.pywinrt` 与子模块）；QtPdf 走 PySide6 hook；加 hidden-import + `--collect-submodules winrt` 兜底 + 打包后 `--ocr-smoke` 验证 | 高：onnxruntime DLL、opencv 二进制、模型文件 `--add-data`、numpy 解禁可能连带拉入其他重依赖 | 中：`--add-binary` 一整套原生文件 + tessdata | 无 |
 | 离线可用 | ✅ 完全离线（系统组件） | ✅ | ✅ | ❌ 需联网 + API Key；页面图像上传给模型厂商 |
-| 中文准确率（印刷体） | 良（逐行；清晰 200 dpi 印刷体可用；无置信度） | 优（PP-OCR 系模型对中文更稳） | 中下（`chi_sim` 对中文版式一般） | 最优 |
+| 中文准确率（印刷体） | 良（M4-0 实测 200 dpi 印刷体 P1/P2/P3 与 10 页 28 行/页全部完整识别，`join_words` 干净消除 CJK 字间空格；无置信度） | 优（PP-OCR 系模型对中文更稳） | 中下（`chi_sim` 对中文版式一般） | 最优 |
 | 英文准确率 | 优 | 优 | 优 | 最优 |
 | 公式 / 版面 | 差：公式成乱码，无表格结构；有行/词框 | 差：同左，有检测框 | 差 | 好：可输出 LaTeX、能理解版面，但**无坐标** |
 | 首次使用门槛 | 系统需有 `zh-Hans` OCR 语言组件：中文版 Windows 默认自带；英文版需在「设置 → 时间和语言 → 语言和区域」添加中文（简体）并保留「光学字符识别」可选功能。本方案提供检测 + 引导（`ocr_status.zhHans` + `ocr_open_language_settings`） | 无 | 无 | 需配置识图模型与 Key，有费用 |
-| 每页耗时（A4，200 dpi，主流笔记本 CPU） | 估 0.3–1.0 s（PDFium 渲染 0.1–0.3 s + 识别 0.2–0.7 s） | 估 1–3 s | 估 2–6 s | 估 5–30 s（网络 + 生成），另计 token |
+| 每页耗时（A4，200 dpi，本机实测） | **实测 10 页密集 A4（28 行/页）：p50 = 375.0 ms（渲染 60.2 ms + OCR 314.6 ms），p95 = 385.5 ms，max = 385.5 ms**；连续 50 页均速 375.3 ms/页，远优于 p50 ≤ 1.5 s / p95 ≤ 4 s 门槛 | 估 1–3 s | 估 2–6 s | 估 5–30 s（网络 + 生成），另计 token |
 | 许可 | pywinrt MIT；系统组件随 Windows | Apache-2.0 / MIT 混合，体积大 | Apache-2.0 | 依厂商条款 |
 | 隐私 / 本地优先 | ✅ | ✅ | ✅ | ⚠️ 只能用户逐页显式触发，界面明确提示「本页图像将发送给 AI 模型」 |
 
@@ -1878,14 +1878,14 @@ $env:QTWEBENGINE_REMOTE_DEBUGGING='9222'; .\.venv\Scripts\python.exe backend\mai
 
 | # | 风险（坑） | 触发方式 | 后果 | 对策 | 验证 |
 | --- | --- | --- | --- | --- | --- |
-| R1 | **WinRT 线程模型 vs asyncio / Qt STA** | 在 aiohttp 线程或 Qt 主线程直接 await pywinrt 异步操作 | `RPC_E_WRONG_THREAD`、死锁、偶发崩溃 | OCR 全部放进独立 worker 进程。主线程初始化 MTA，用私有 loop 的 `run_until_complete` 等待 `recognize_async`，请求串行。主进程一行 WinRT 代码都没有 | M4-0 spike；`test_ocr_worker.py` 连续 50 页无异常 |
-| R2 | **PyInstaller 漏收模块** | pywinrt 是命名空间包 + 原生 `_winrt`；`QtPdf.pyd` 只在被 import 时才收 | 源码版正常，打包版 `ModuleNotFoundError` | `--hidden-import=PySide6.QtPdf` + `--collect-submodules winrt` 双保险；`--ocr-smoke` 进入 `-Test` 打包自检；检查 `runtime` 目录内文件 | M4 的 `build-windows.ps1 -Test` |
-| R3 | **冻结的 windowed exe 子进程 stdio** | `--windowed` 构建下 `sys.stdout` 可能为 `None` | worker 无法回复，所有识别超时 | 用 `sys.stdout.buffer`，失败时退回 `msvcrt.open_osfhandle(GetStdHandle)`；`--ocr-smoke` 在冻结 exe 中真实走管道 | 打包自检 |
+| R1 | **WinRT 线程模型 vs asyncio / Qt STA** | 在 aiohttp 线程或 Qt 主线程直接 await pywinrt 异步操作 | `RPC_E_WRONG_THREAD`、死锁、偶发崩溃 | OCR 全部放进独立 worker 进程。主线程在 `QGuiApplication(["ocr-worker"])`（`QT_QPA_PLATFORM=offscreen`）前调用 `winrt.runtime.init_apartment(winrt.runtime.MTA)`，用私有 loop 串行 await `recognize_async`。主进程一行 WinRT 代码都没有 | M4-0 spike 已实测通过：连续 50 页（28 行/页）0 异常、均速 375.3 ms/页、`numpy` 未加载；M4 补 `test_ocr_worker.py` |
+| R2 | **PyInstaller 漏收模块** | pywinrt 是命名空间包 + 原生 `_winrt` + `_table.pywinrt` 数据表；`QtPdf.pyd` 只在被 import 时才收 | 源码版正常，打包版 `ModuleNotFoundError` | `winrt-runtime 4.2.1` 自带 `winrt/__pyinstaller/hook-winrt.py`（收集 `_table.pywinrt` 与子模块），再叠加 `--hidden-import=PySide6.QtPdf` + `--collect-submodules winrt` 双保险；`--ocr-smoke` 进入 `-Test` 打包自检；检查 `runtime` 目录内文件 | M4 的 `build-windows.ps1 -Test` |
+| R3 | **冻结的 windowed exe 子进程 stdio** | `--windowed` 构建下 `sys.stdout` 可能为 `None` | worker 无法回复，所有识别超时 | 用 `sys.stdout.buffer`，失败时退回 `msvcrt.open_osfhandle(GetStdHandle)`；`--ocr-smoke` 在冻结 exe 中真实走管道。另 M4-0 发现：`QT_QPA_PLATFORM=offscreen` 下 `QFontDatabase.families()` 为空，因此 `ocr_smoke.py` 生成测试图片 PDF 时须通过 `QFontDatabase.addApplicationFont` 显式加载 Windows 系统字体（如 `msyh.ttc` / `simhei.ttf` / `arial.ttf`） | 打包自检 |
 | R4 | **PDF 渲染 OOM / 超大页 / 超大书** | A0 图纸、超长条漫、1000+ 页扫描书 | worker 内存暴涨、整机卡顿 | 单页 ≤ 10 MP、长边 ≤ 2600 px，下限仍超 → `OCR_TOO_LARGE`；单页 30 s 超时即 kill；每 200 页回收 worker；`BELOW_NORMAL` 优先级 + `cpu:'low'` 页间 0.15 s 让步；批量默认只识别无文字非空白页；> 500 页时先显示预计耗时并需二次确认 | B6–B8；P5 计时 |
 | R5 | **看板与备份 / 恢复竞态** | 恢复过程中看板防抖保存落地，把旧计划写回新库 | 恢复后数据被覆盖 | 接入 storage-gate：备份前 flush，恢复前 freeze（等待在途写、拒绝新写），reload 后重读；冻结期间编辑控件禁用；看板对 `exam.v1.*` / `memory.v1.*` 只读 | `plan-storage`、`plan-state` 单测；A12 |
 | R6 | **学习事件总线「只回放给第一个订阅者」** | 看板为了实时刷新调用 `onLearningEvent` | 抢走记忆引擎的积压事件，学习记忆丢事件 | 看板不订阅，改为拉取 + `watch(memoryState.docsVersion)` + 页面切换刷新 | `plan-surfaces` 断言 `plan/` 不含 `onLearningEvent` |
 | R7 | **新增默认快捷键触发全量重置** | `normalizePreferences` 遇到任何冲突就把 `shortcuts` 整体重置为默认 | 老用户的全部自定义快捷键丢失 | 旧设置无 `plan` 键且新默认冲突时，只把 `plan` 置 `''` | `settings.test.mjs` 新用例 |
-| R8 | **OCR 坐标错位 / OCR 文字泄漏进资料库** | 页面带 `/Rotate`、CropBox 偏移、`UserUnit`；或 `onPageReady` 把合成文字收进 `indexedText` | 高亮与选区偏移、引用跳转位置不对；OCR 文字进入 `document_text` 与备份，违反 R4 | 坐标以「渲染位图 ↔ viewport(scale=1)」归一化，经 `invert(viewport.transform)` 回到 PDF 空间，与 `textBlocks` 同一坐标系；spike 用 P2 / P3 验证误差 ≤ 2%；对不准时有「复制本页识别文字」兜底。`onPageReady` 对替身页提前返回 | `ocr-synth` 旋转用例；`ocr-surfaces`；C6 / C7 |
+| R8 | **OCR 坐标错位 / OCR 文字泄漏进资料库** | 页面带 `/Rotate`、CropBox 偏移、`UserUnit`；或 `onPageReady` 把合成文字收进 `indexedText` | 高亮与选区偏移、引用跳转位置不对；OCR 文字进入 `document_text` 与备份，违反 R4 | 坐标以「渲染位图 ↔ viewport(scale=1)」归一化，经 `invert(viewport.transform)` 回到 PDF 空间，与 `textBlocks` 同一坐标系；M4-0 spike 已用 P1/P2(`/Rotate 90`)/P3(`/CropBox [72 100 500 700]`) 对照真实 `pdfjs-dist` 实测：最大坐标误差 **0.15%**（远低于 2% 门槛），矩阵往返误差 0.0000 pt；对不准时有「复制本页识别文字」兜底。`onPageReady` 对替身页提前返回 | `ocr-synth` 旋转用例；`ocr-surfaces`；C6 / C7 |
 
 **其他已知限制（v1 不做，写进 HANDOFF）**：
 

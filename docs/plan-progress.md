@@ -44,10 +44,10 @@
 
 ## 当前状态
 
-- **当前里程碑**：M3 已完成（停在「必停节点 2」等待用户真实 API Key 手工生成 3 次验证，及「节点 5」联网安装 pywinrt 做 M4-0 技术验证的确认）
+- **当前里程碑**：M4-0 OCR 技术验证已完成并全部达标（未触发否决门），停在「必停节点 3」汇报实测结论，并同步说明 M4 拟改动 `backend/requirements.txt` 与 `scripts/build-windows.ps1`（「必停节点 5」），等待用户确认后正式开展 M4 后端实现。
 - **分支**：`feat/plan-and-ocr`（基于 `main@f37cfaf`，v1.3.0）
 - **版本文件**：未改动（仍为 `1.3.0`）
-- **最新测试数字（M3 完成后）**：
+- **最新测试数字（M3 完成后，M4-0 代码未入库）**：
   - 前端单测：`npm.cmd --prefix frontend test` → **728/728** 通过（基线 690 + M1 25 + M2 7 + M3 6）
   - 前端构建：`npm.cmd --prefix frontend run build` → 通过（`vue-tsc --noEmit` + `vite build`）
   - 后端单测：`.\.venv\Scripts\python.exe -m unittest discover -s backend/tests -t . -v` → **Ran 109 tests, OK (skipped=1)**
@@ -97,17 +97,42 @@
 - [x] `frontend/src/plan/index.ts` 与 `PlanPage.vue` / `PlanToday.vue`：注入真实 AI、启用 AI 规划卡片与「采纳全部里程碑」反馈
 - [x] 单测：`frontend/tests/unit/plan-ai.test.mjs`（6 项）+ `plan-surfaces.test.mjs` 增补 AI 边界检查
 - [x] 红线自查通过（`backend/` 仍零改动、`VERSION` 未改、无 `fetch(`、无路径泄漏）
-- [ ] 待用户使用真实 API Key 手工生成 3 次验收（节点 2）
+- [x] 已由用户确认 M2/M3 暂不需要微调，批准联网安装 pywinrt 并推进至 M4-0
 
 ### 已有提交记录（`feat/plan-and-ocr`）
 - `d62ac21` `docs: 添加学习规划与 OCR 改造方案及进度日志`
 - `ec6fe8b` `feat(plan): 学习规划数据模型、离线规则与状态机`（M1）
 - `2d46308` `feat(plan): 学习规划页面与侧栏入口`（M2a）
 - `27b56ef` `feat(plan): 今日建议一键直达阅读、测试、对话与资料检索`（M2b）
-- 本提交 `feat(plan): AI 规划（严格 JSON、校验与静默回退）`（M3）
+- `c5d8330` `feat(plan): AI 规划（严格 JSON、校验与静默回退）`（M3）
+- 本提交 `docs: 回填 M4-0 OCR 技术验证实测结论与进度日志`（仅文档，spike 验证脚本不入主线）
 
 ### M4 OCR 后端（先做 M4-0 技术验证）
-- [ ] 待开始
+- [x] **M4-0 技术验证 spike（全部通过，未触发否决门）**：
+  - [x] 已在 `.venv` 安装 7 个 `pywinrt` 包（总 wheel ≈ 394 kB，零 `numpy`）：
+    - `winrt-runtime==4.2.1`（仅依赖 `typing-extensions==4.16.0`）
+    - `winrt-Windows.Media.Ocr==4!10.0.28000.2957`
+    - `winrt-Windows.Graphics.Imaging==4!10.0.28000.2957`
+    - `winrt-Windows.Storage.Streams==4!10.0.28000.2957`
+    - `winrt-Windows.Foundation==4!10.0.28000.2957`
+    - `winrt-Windows.Foundation.Collections==4!10.0.28000.2957`
+    - `winrt-Windows.Globalization==4!10.0.28000.2957`
+  - [x] 确切导入名与 apartment API：`winrt.runtime.init_apartment(winrt.runtime.MTA)`、`winrt.windows.media.ocr.OcrEngine`、`winrt.windows.graphics.imaging.{SoftwareBitmap,BitmapPixelFormat,BitmapAlphaMode}`、`winrt.windows.storage.streams.DataWriter`、`winrt.windows.globalization.Language`；本机可用语言 `['zh-Hans-CN']`，`max_image_dimension = 10000`。
+  - [x] `QT_QPA_PLATFORM=offscreen` + `QGuiApplication` + `QPdfDocument.render` 在 `init_apartment(MTA)` 下稳定可用。
+  - [x] `QImage(Format_ARGB32_Premultiplied)` → `DataWriter.write_bytes` → `SoftwareBitmap.create_copy_from_buffer(..., BGRA8, w, h, PREMULTIPLIED)` 直接可用，无需 PNG `BitmapDecoder` 备选。
+  - [x] 中文样页确认 WinRT 原始 `line.text` 带字间空格（如 `"线 性 代 数 and Matrix Theory"`），`join_words` 干净消除为 `"线性代数 and Matrix Theory"`。
+  - [x] 坐标对齐实测（对比真实 `pdfjs-dist` `getViewport({scale:1})`）：
+    - P1 常规页：最大误差 **0.13%**
+    - P2 `/Rotate 90`：最大误差 **0.14%**
+    - P3 `/CropBox [72 100 500 700]`：最大误差 **0.15%**（全远低于 2% 门槛，矩阵往返误差 0.0000 pt）
+  - [x] 10 页 A4 200 dpi 密集排布（28 行/页，全部 28/28 识别）计时：**p50 = 375.0 ms**（渲染 60.2 ms + OCR 314.6 ms），**p95 = 385.5 ms**（max 385.5 ms），远优于门槛（p50 ≤ 1.5 s、p95 ≤ 4 s）。
+  - [x] 连续 50 页稳定性测试：50/50 零异常，均速 375.3 ms/页，`'numpy' in sys.modules == False`。
+  - [x] 解包体积估算：`winrt/` 1.01 MiB + `PySide6/QtPdf.pyd` 0.24 MiB + `typing_extensions.py` 0.16 MiB = **1.41 MiB**（不含 `.pyi` 约 1.1 MiB，远低于 3 MB 上限）；且 `winrt-runtime 4.2.1` 自带 `winrt/__pyinstaller/hook-winrt.py`（自动收集 `_table.pywinrt` 与子模块）。
+  - [x] 结论已回填至 `docs/plan-study-dashboard-and-ocr.md` §1.3 与 §7；停在必停节点 3 等待用户确认。
+- [ ] `backend/services/ocr_core.py` + `tests/test_ocr_core.py` + `backend/services/ocr.py` + `tests/test_ocr_service.py`
+- [ ] `backend/services/ocr_worker.py` + `backend/main.py` + `backend/scripts/ocr_smoke.py` + `tests/test_ocr_worker.py`
+- [ ] `backend/api/server.py` + `tests/test_ocr_server.py`
+- [ ] `backend/requirements.txt` + `scripts/build-windows.ps1` + `THIRD_PARTY_NOTICES.md` + `build-windows.ps1 -Test`
 
 ### M5 OCR 接入阅读器
 - [ ] 待开始
@@ -126,10 +151,12 @@
 5. **`ExamPage.vue` 行数测试上限**：既有单测 `exam-surfaces.test.mjs` 断言 `ExamPage.vue` 不超过 350 行（现 298 行）。M2b 新增 `initialDocId` / `initialRequirement` 逻辑将保持精简，控制在 320 行以内。
 6. **全局 checkbox 样式为 iOS 开关**：`styles.css` L142 将所有 `input[type='checkbox']` 渲染为 38×23px 的开关。决定：看板任务勾选框使用 `<button type="button" role="checkbox" :aria-checked="...">`，视觉更贴合待办勾选且保留完整键盘/无障碍语义。
 7. **`App.vue` 的 `pendingJump` 消费时机**：首次冷打开 PDF 时，`watch(reader)` 触发早于 PDF 解析完成，`goToPage` 需在 `cacheReader` 的 `ready` 回调里消费（复用已打开的标签页则同时兜底于 `watch(reader)`）；此外 `showDocument` 内部会调用 `pauseReader()`，因此 `pauseReader` / `leaveFocus` 仅在 `active.value?.id === pendingJump.id` 时才清空 `pendingJump`，避免刚设置的跳页意图在开书瞬间被清掉。
+8. **`QT_QPA_PLATFORM=offscreen` 下系统字体库为空（M4-0 实测发现）**：Windows 上 Qt `offscreen` 平台插件不会自动枚举系统字体（`QFontDatabase.families() == []`），用 `QPainter.drawText` 生成测试图片 PDF 时会画出缺字方框导致 OCR 返回 0 行。生产 `ocr_worker.py` 仅使用 PDFium 渲染已有扫描图像不受影响，但 `backend/scripts/ocr_smoke.py` 与 `test_ocr_worker.py` 在 `offscreen` 模式下生成图片 PDF 时必须显式 `QFontDatabase.addApplicationFont` 加载 Windows 系统字体（如 `C:\Windows\Fonts\msyh.ttc` / `simhei.ttf` / `arial.ttf`）。
+9. **pywinrt 4.2.1 携带 `_table.pywinrt` 与官方 PyInstaller hook（M4-0 实测发现）**：`winrt-runtime 4.2.1` 自带 `winrt/__pyinstaller/hook-winrt.py`，自动收集所有 `winrt/windows/*/_table.pywinrt` 元数据表与对应子模块；M4 打包脚本在保留官方 hook 生效的基础上，仍按方案加 `--hidden-import=PySide6.QtPdf` 与 `--collect-submodules winrt`，并通过冻结版 `--ocr-smoke` 实测验证 `_table.pywinrt` 已正确打入 `runtime/`。
 
 ---
 
 ## 下一步
 
-1. 用户使用真实 API Key 验证 M3（手工生成 3 次、查看 `/usage` 用量页、断网验证静默回退）。
-2. 获用户确认联网安装 `pywinrt` 7 个轻量系统绑定包（总 wheel < 0.5 MiB）后，进入 **M4-0 技术验证 spike**，完成后汇报 pywinrt 版本、导入名、旋转坐标误差与 10 页计时（p50 / p95）及否决门结论。
+1. 用户确认 M4-0 技术验证结论（未触发否决门，采用默认路线 A WinRT + QtPdf），以及确认 M4 写入 `backend/requirements.txt`（7 行 pywinrt）与修改 `scripts/build-windows.ps1`（加 QtPdf/winrt 收集与 `--ocr-smoke` 自检）。
+2. 正式开始 **M4 OCR 后端**（按 4 个可单独 revert 的提交完成，每提交前跑通三件套与红线自查，最后跑 `--ocr-smoke` 与 `.\scripts\build-windows.ps1 -Test`）。
