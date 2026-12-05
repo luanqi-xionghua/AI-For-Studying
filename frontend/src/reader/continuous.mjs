@@ -331,7 +331,7 @@ export class ContinuousPdfViewer extends PageWindow {
       if (known) buffer.photos = photoLayer(buffer.canvas, viewport, known);
       buffer.task = null;
       if (!valid()) return;
-      buffer.layer = new this.pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: buffer.text, viewport });
+      buffer.layer = new this.pdfjs.TextLayer({ textContentSource: this.textContentFor?.(page) ?? page.streamTextContent(), container: buffer.text, viewport });
       await buffer.layer.render();
       if (!valid()) return;
       await this.links(buffer);
@@ -471,6 +471,38 @@ export class ContinuousPdfViewer extends PageWindow {
     this.cancelDeferredZoom();
     super.reset();
     for (const job of this.paintJobs?.splice(0) || []) job.resolve();
+  }
+
+  async refreshText(number) {
+    const view = this.views?.get(number);
+    if (!view || !view.ready || view.disposed || !view.page || !view.viewport || !view.text) return;
+    const epoch = this.epoch;
+    const version = view.renderVersion;
+    const page = view.page;
+    const viewport = view.viewport;
+    view.layer?.cancel();
+    const nextText = document.createElement('div');
+    nextText.className = 'textLayer';
+    const layer = new this.pdfjs.TextLayer({
+      textContentSource: this.textContentFor?.(page) ?? page.streamTextContent(),
+      container: nextText,
+      viewport,
+    });
+    try {
+      await layer.render();
+    } catch (error) {
+      if (canceled(error)) return;
+      throw error;
+    }
+    if (view.disposed || this.epoch !== epoch || view.renderVersion !== version || this.views.get(number) !== view) {
+      layer.cancel();
+      return;
+    }
+    if (view.text.parentNode === view.slot) view.text.replaceWith(nextText);
+    else view.slot.insertBefore(nextText, view.links || view.overlay || null);
+    view.text = nextText;
+    view.layer = layer;
+    this.onPageReady?.(view);
   }
 
   release(view) {

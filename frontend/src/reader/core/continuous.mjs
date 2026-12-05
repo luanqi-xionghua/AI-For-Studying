@@ -5,8 +5,8 @@ import { pageOffsets, visiblePage, renderWindow, PAGE_GAP, MAX_RENDERED_PAGES } 
 // Lightweight page shells keep the browser's native scroll behavior. Only a
 // three-page window owns canvases/text layers, including at low zoom levels.
 export class ContinuousPdfViewer {
-  constructor({ container, pdfjs, onPageChange, onPageReady, onSelect, onSelectionPending, onDestination, onError, maxRenderedPages = MAX_RENDERED_PAGES }) {
-    Object.assign(this, { container, pdfjs, onPageChange, onPageReady, onSelect, onSelectionPending, onDestination, onError });
+  constructor({ container, pdfjs, onPageChange, onPageReady, onSelect, onSelectionPending, onDestination, onError, textContentFor, maxRenderedPages = MAX_RENDERED_PAGES }) {
+    Object.assign(this, { container, pdfjs, onPageChange, onPageReady, onSelect, onSelectionPending, onDestination, onError, textContentFor });
     this.stack = document.createElement('div');
     this.stack.className = 'page-stack';
     this.stack.hidden = true;
@@ -175,7 +175,7 @@ export class ContinuousPdfViewer {
     try { await task.promise; }
     finally { if (view.task === task) view.task = null; }
     if (view.disposed || view.epoch !== this.epoch) return;
-    view.layer = new this.pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: view.text, viewport });
+    view.layer = new this.pdfjs.TextLayer({ textContentSource: this.textContentFor?.(page) ?? page.streamTextContent(), container: view.text, viewport });
     await view.layer.render();
     if (view.disposed || view.epoch !== this.epoch) return;
     await this.links(view);

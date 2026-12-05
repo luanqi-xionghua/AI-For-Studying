@@ -26,7 +26,7 @@ function events(): Promise<WebSocket> {
     ws.onclose=()=>{connecting=undefined; reject(new Error('本机连接已关闭')); for(const [id,ch] of channels){ch.onmessage({type:'error',event:'disconnect',message:'本机连接已关闭',error:'本机连接已关闭'}); forget(id)}}
   })
 }
-export const PROGRESS_ONLY = new Set(['update_download', 'import_documents', 'material_sync', 'temp_doc_prepare'])
+export const PROGRESS_ONLY = new Set(['update_download', 'import_documents', 'material_sync', 'temp_doc_prepare', 'ocr_batch'])
 function forget(id:string|undefined){ if(!id)return; channels.delete(id); for(const m of [requests]) for(const [key,v] of m) if(v===id)m.delete(key) }
 export async function invoke<T=unknown>(cmd:string,args:Record<string,any>={}):Promise<T>{
   if(!token)throw new Error('此操作需要桌面版')

@@ -172,10 +172,9 @@ class OcrCoreTests(unittest.TestCase):
     def test_key_pattern_matches_library(self):
         self.assertEqual(core.KEY_PATTERN.pattern, library.KEY.pattern)
 
-    def test_thresholds_match_frontend_if_present(self):
+    def test_thresholds_match_frontend(self):
         ts_path = Path(__file__).resolve().parents[2] / "frontend" / "src" / "ocr" / "types.ts"
-        if not ts_path.exists():
-            return
+        self.assertTrue(ts_path.is_file(), "frontend/src/ocr/types.ts must exist")
         src = ts_path.read_text("utf-8")
         pairs = {
             "textlessMaxChars": core.TEXTLESS_MAX_CHARS,

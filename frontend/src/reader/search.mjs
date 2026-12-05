@@ -110,16 +110,17 @@ async function pageItems(page, signal) {
 /**
  * @param {any} pdf
  * @param {string} query
- * @param {{signal?: AbortSignal, onPage?: Function, releasePage?: Function, limit?: number, startPage?: number}} [options]
+ * @param {{signal?: AbortSignal, onPage?: Function, releasePage?: Function, limit?: number, startPage?: number, augment?: Function}} [options]
  */
-export async function scanPdfMatches(pdf, query, { signal, onPage, releasePage, limit = 10000, startPage = 1 } = {}) {
+export async function scanPdfMatches(pdf, query, { signal, onPage, releasePage, limit = 10000, startPage = 1, augment } = {}) {
   let total = 0;
   for (let number = startPage; number <= pdf.numPages; number++) {
     if (signal?.aborted) throw abortError();
     const page = await pdf.getPage(number);
     try {
       if (signal?.aborted) throw abortError();
-      const items = await pageItems(page, signal);
+      let items = await pageItems(page, signal);
+      if (augment) items = (await augment(number, items, page)).items;
       const matches = matchPdfItems(items, query, limit - total);
       total += matches.length;
       if (signal?.aborted) throw abortError();
