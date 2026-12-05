@@ -44,9 +44,9 @@
 
 ## 当前状态
 
-- **当前里程碑**：**M0–M6 全部编码、测试、文档与发布打包自检完成**（含可选路线 C「AI 识图高精度识别」），停在最终验收交付，等待用户使用真实扫描版 PDF 走查 B1–B12 / C1–C10 与确认是否发版。
-- **分支**：`feat/plan-and-ocr`（基于 `main@f37cfaf`，v1.3.0；**未 push、未打 tag、未发 Release**）
-- **版本文件**：未改动（`backend/__init__.py` 与 `frontend/package.json` 仍为 `1.3.0`）
+- **当前里程碑**：**M0–M6 全部完成并已合并 `main`、推送至 GitHub、发布 Release `v1.4.0`**。
+- **分支与标签**：已快进合并到 `main` 并推送 `origin/main` 与 `v1.4.0`（指向 `92667a7`）
+- **版本文件**：已按用户要求发布升至 `1.4.0`（`backend/__init__.py`、`frontend/package.json`、`frontend/package-lock.json`）
 - **最新测试与打包数字（M6 完成后）**：
   - 前端单测：`npm.cmd --prefix frontend test` → **751/751** 通过（基线 690 + M1 25 + M2 7 + M3 6 + M5 16 + M6 7）
   - 前端构建：`npm.cmd --prefix frontend run build` → 通过（`vue-tsc --noEmit` + `vite build`）
@@ -122,7 +122,9 @@
 - `9dbed52` `feat(ocr): 识别文字接入 AI 检索、对话附件与模拟测试`（M6a）
 - `18c93c8` `feat(ocr): 批量识别与文档库搜索合并`（M6b）
 - `15a87ad` `feat(ocr): AI 识图高精度识别`（M6c，路线 C）
-- （待提交）`docs: 学习规划与扫描版识别说明`（M6d）
+- `8f1dc6b` `docs: 学习规划与扫描版识别说明`（M6d）
+- `92667a7` `chore(release): 1.4.0 版本号与发布说明`（tag `v1.4.0`）
+- （本次）`docs: 记录 1.4.0 发布构建与资产校验`
 
 ### M4 OCR 后端（全部完成）
 - [x] **M4-0 技术验证 spike（全部通过，未触发否决门）**：

@@ -483,3 +483,17 @@ SQLite `settings` 表：`memory.v1.index`、`memory.v1.global`、`memory.v1.doc.
 2. **识别质量**：扫描时整页倒置或横置的页面不自动纠偏；复杂公式与表格的本机 WinRT OCR 只输出近似文字（可通过识图模型的「高精度识别（AI）」转写为带 LaTeX 的文本）。
 3. **系统依赖**：Windows OCR 语言包更新可能改变识别结果，但不会自动失效旧缓存，需要时可在「设置 → 文档库 → 扫描版识别」手动清空。
 4. **待人工验收**：真实扫描版 PDF（教材/试卷/手机拍照/加密 PDF/图片封面 PDF）的 B1–B12 / C1–C10 人工走查、真实 API Key 下的 AI 规划与路线 C 高精度识图、以及四风格 × 明暗 8 组视觉走查留待发版前由用户确认。
+
+### 1.4.0 发布（2026-12-05）
+
+- 版本：`backend/__init__.py` 的 `VERSION`、`frontend/package.json`、`frontend/package-lock.json` 统一为 **1.4.0**；tag **`v1.4.0`**（轻量标签，指向 `main` 发布提交 `92667a7`，其下由 `feat/plan-and-ocr` 快进合入 M0–M6 全部提交）。
+- 内容：学习规划看板（M1–M3，离线规则 + 一键直达 + AI 智能体规划）与扫描版 PDF 按需轻量 OCR（M4–M6，Windows WinRT OCR 离线识别 + 阅读器透明文字层 + 书内/文档库搜索 + AI 问答/对话附件/模拟测试接入 + 可选 AI 识图高精度识别）。完整说明见 `docs/release-notes-1.4.0.md`，与 GitHub Release `v1.4.0` 正文一致。
+- 验证（本机实跑）：`scripts\build-windows.ps1 -Test -Release` 退出码 0（前端 **751/751**、后端 **Ran 140 tests, OK (skipped=2)**；打包后 EXE 的 `--harness-smoke`、`--smoke`、`--ocr-smoke` 三项全部 passed → NSIS 安装包 → `dist\release\`）。
+- 发布物（`dist\release\`，已上传 GitHub Release）：
+  | 文件 | 大小（字节） | SHA-256 |
+  |---|---:|---|
+  | `YueqianXingqiong-1.4.0-setup.exe` | 197239721 | `bcb2b9a04beb3873bb0b68398287c4b8f128de403ee1056ae6d4ef2895d2f186` |
+  | `YueqianXingqiong-1.4.0-portable.zip` | 281420879 | `eef8363e3b96aa377fcaf69233eddd2de5c307bc39d61f79fb5cf12e6a11e21d` |
+  | `SHA256SUMS.txt` | 201 | `ef899a8a02b7478909ee1d5be6742e5dd97af6e94016af0c43ac177fdb310ccb` |
+- GitHub Release：<https://github.com/luanqi-xionghua/AI-For-Studying/releases/tag/v1.4.0>（非 draft、非 prerelease，title「阅迁星穹 1.4.0」）。GitHub API 记录的三个资产 `size` 与 `digest` 与上表完全一致。
+- 更新器实测：用真实 GitHub API 模拟停在 `1.3.0` 的客户端调用 `Updates.update_check()`（`setup` 与 `portable` 两种形态），均返回 `version=1.4.0`、`tag=v1.4.0`；停在 `1.4.0` 时返回 `None`。未实际下载或安装。
