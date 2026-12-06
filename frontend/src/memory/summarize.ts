@@ -6,7 +6,7 @@ import { estimateTokens } from '../ai/workspace.ts'
 import { MemoryError } from './prompts.ts'
 import { OUTPUT_CHAR_CAP, REQUEST_TIMEOUT_MS } from './scheduler.ts'
 
-export const NO_MEMORY_PRESET_MESSAGE = '未配置记忆管理预设：请在 设置 → AI → 各处默认预设 里为「记忆管理」选择一个预设。'
+export const NO_MEMORY_PRESET_MESSAGE = '未配置记忆管理预设：请在 设置 → AI → 各处默认预设 里为「记忆管理与AI辅助资料排序」选择一个预设。'
 export const NO_MEMORY_MODEL_MESSAGE = '记忆管理用的模型预设没有选模型：请在 设置 → AI 里给它选一个模型。'
 
 export type MemoryModelRequest = { kind: 'doc' | 'global'; system: string; input: string; signal: AbortSignal }

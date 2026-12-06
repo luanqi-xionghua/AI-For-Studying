@@ -521,7 +521,7 @@ function dialogKeydown(event: KeyboardEvent) {
           </template>
           <template v-else-if="tab === 'library'">
             <h3>文档库备份</h3>
-            <p class="settings-help">备份包含文档条目、阅读进度、书签、分组、AI 对话、学习记忆、对话模式记录及文档库内的其他设置项。原 PDF / Word / Markdown 文件仍保留在原位置，不会复制进备份；API 凭据单独加密保存，也不包含在内。模型预设（包括「记忆管理」用哪个预设和思考强度）保存在本机，不随备份迁移。</p>
+            <p class="settings-help">备份包含文档条目、阅读进度、书签、分组、AI 对话、学习记忆、对话模式记录及文档库内的其他设置项。原 PDF / Word / Markdown 文件仍保留在原位置，不会复制进备份；API 凭据单独加密保存，也不包含在内。模型预设（包括「记忆管理与AI辅助资料排序」用哪个预设和思考强度；学习规划自选的思考强度也只存在本机）保存在本机，不随备份迁移。</p>
             <div class="settings-group library-backup-actions">
               <button type="button" :disabled="libraryBusy" @click="exportLibraryBackup"><AppIcon name="import" :size="16" />{{ libraryBusy ? '处理中…' : '导出文档库备份' }}</button>
               <button type="button" :disabled="libraryBusy" @click="importLibraryBackup"><AppIcon name="history" :size="16" />恢复文档库备份</button>

@@ -340,6 +340,12 @@ test('planAvailability 与 rerankAvailability 各看各的预设', () => {
   assert.deepEqual(rerankAvailability(onlyAssistant), { ok: false, reason: 'no-preset' })
   assert.deepEqual(planAvailability({ presets: [], model: 'm' }), { ok: false, reason: 'no-preset' })
   assert.deepEqual(planAvailability({ presets: [{ id: 'p1' }], model: '' }), { ok: false, reason: 'no-model' })
+  const noModelAi = createPlanAi({
+    settings: () => ({ presets: [{ id: 'p1' }], model: '' }),
+    async complete() { return '' },
+  })
+  assert.equal(noModelAi.available().ok, false)
+  assert.match(noModelAi.available().reason, /「阅读助手与学习规划」用的预设还没有选模型/)
 })
 
 test('createPlanAi: 思考强度透传给 complete 并写进结果', async () => {

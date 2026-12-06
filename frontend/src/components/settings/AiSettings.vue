@@ -72,12 +72,12 @@ function resetBudget(group: 'document' | 'request') {
   for (const key of Object.keys(invalid)) if (group === 'document' ? key in docDraft : requestFields.some(field => field.key === key)) delete invalid[key]
   markEdited()
 }
-// 四处用途各选一个预设；记忆管理另外还选思考强度。
+// 四处用途各选一个预设；最后一行（记忆管理与AI辅助资料排序）另外还选思考强度。key 是脚本定位用的，不随标签改。
 const TASKS = [
-  { field: 'assistantPreset', key: 'assistant', label: '阅读助手', aria: '阅读助手用的预设' },
+  { field: 'assistantPreset', key: 'assistant', label: '阅读助手与学习规划', aria: '阅读助手与学习规划用的预设' },
   { field: 'translationPreset', key: 'translate', label: '翻译', aria: '翻译用的预设' },
   { field: 'explainPreset', key: 'explain', label: '快速解释', aria: '快速解释用的预设' },
-  { field: 'memoryPreset', key: 'memory', label: '记忆管理', aria: '记忆管理用的预设' },
+  { field: 'memoryPreset', key: 'memory', label: '记忆管理与AI辅助资料排序', aria: '记忆管理与AI辅助资料排序用的预设' },
 ] as const
 /** 列表行上记着哪些用途在用它（不显示，供脚本定位，例如 [data-uses~="assistant"]）。 */
 const usesOf = (id: string) => TASKS.filter(task => settings.value[task.field] === id).map(task => task.key).join(' ')
@@ -91,8 +91,8 @@ for (const preset of presets.value) {
   if (known?.defaultModel) preset.model = known.defaultModel
 }
 
-// ---- 「记忆管理」这一行：除了预设，还要选思考强度 ----
-const HIGH_EFFORT_NOTE = '当前为高强度，自动记忆更新可能消耗较多额度。'
+// ---- 「记忆管理与AI辅助资料排序」这一行：除了预设，还要选思考强度 ----
+const HIGH_EFFORT_NOTE = '当前为高强度：自动记忆更新可能消耗较多额度，资料检索的 AI 辅助也会变慢。'
 const memoryItem = computed<Preset | undefined>(() => presets.value.find(item => item.id === settings.value.memoryPreset))
 const memoryOptions = computed<string[]>(() => memoryEffortOptions(memoryItem.value))
 const memoryHigh = computed(() => isHighMemoryEffort(settings.value.memoryEffort || ''))
@@ -109,7 +109,7 @@ function chooseMemoryEffort(event: Event) {
   const select = event.target as HTMLSelectElement
   const next = select.value, previous = settings.value.memoryEffort || ''
   if (next === previous) return
-  if (isHighMemoryEffort(next) && !window.confirm(`记忆总结会在后台自动运行，高强度可能明显增加 API 消耗。确定使用「${EFFORT_NAMES[next] ?? next}」吗？`)) {
+  if (isHighMemoryEffort(next) && !window.confirm(`记忆总结会在后台自动运行，资料检索的 AI 辅助每次搜索也会用到；高强度可能明显增加 API 消耗并让搜索变慢。确定使用「${EFFORT_NAMES[next] ?? next}」吗？`)) {
     select.value = previous
     event.stopPropagation()      // 外层 section 的 @change 会 markEdited；取消不算改动
     return
@@ -314,7 +314,7 @@ function confirmForm() {
   if (value.isNew || index < 0) list.push(preset); else list[index] = preset
   for (const task of unassigned) settings.value[task.field] = preset.id
   closeForm()
-  if (value.isNew) status.value = `已添加「${presetTitle(preset)}」，` + (unassigned.length === TASKS.length ? '阅读助手、翻译、快速解释和记忆管理先都用它；可以在下面「各处默认预设」里再换。' : unassigned.length ? `${unassigned.map(task => task.label).join('、')}先用它。` : '可以在下面「各处默认预设」里选用它。')
+  if (value.isNew) status.value = `已添加「${presetTitle(preset)}」，` + (unassigned.length === TASKS.length ? `${TASKS.map(task => task.label).join('、')}先都用它；可以在下面「各处默认预设」里再换。` : unassigned.length ? `${unassigned.map(task => task.label).join('、')}先用它。` : '可以在下面「各处默认预设」里选用它。')
   markEdited()
   return true
 }
@@ -337,7 +337,7 @@ function removePreset(id: string) {
   for (const task of moved) settings.value[task.field] = fallback?.id || ''
   if (form.value?.preset.id === id) closeForm()
   error.value = false
-  status.value = `已删除「${presetTitle(gone!)}」` + (!list.length ? '。现在没有模型预设了，阅读助手、翻译、快速解释、对话模式和记忆管理要先新建一个才能用。'
+  status.value = `已删除「${presetTitle(gone!)}」` + (!list.length ? '。现在没有模型预设了，阅读助手、学习规划、翻译、快速解释、对话模式、记忆管理和资料检索的 AI 辅助要先新建一个才能用。'
     : moved.length ? `；${moved.map(task => task.label).join('、')}改用「${presetTitle(fallback!)}」。` : '。')
   markEdited()
 }
@@ -385,9 +385,9 @@ defineExpose({ save, hasChanges: () => edited.value })
     <div v-if="!embedded" class="settings-heading"><strong>AI 设置</strong><button class="text-button" @click="emit('close')">返回</button></div>
 
     <div class="group-head"><strong>模型预设</strong><button type="button" class="text-button" :disabled="presets.length >= MAX_PRESETS" @click="addPreset">＋ 新建预设</button></div>
-    <p class="settings-note">点「新建预设」填写一个新的模型预设，点「编辑预设」（或直接点这个预设）可以修改它；再在下面给阅读助手、翻译、快速解释和记忆管理各选一个。所有调用均通过本机 DeepSeek Harness；仅相同服务商与 API 地址共用密钥。「测试连接」会用这个预设发一句极短的消息，看地址、密钥和模型能不能用。</p>
+    <p class="settings-note">点「新建预设」填写一个新的模型预设，点「编辑预设」（或直接点这个预设）可以修改它；再在下面「各处默认预设」里给四处用途各选一个。所有调用均通过本机 DeepSeek Harness；仅相同服务商与 API 地址共用密钥。「测试连接」会用这个预设发一句极短的消息，看地址、密钥和模型能不能用。</p>
     <div class="preset-list">
-      <p v-if="!presets.length" class="preset-empty">还没有模型预设。点右上角「＋ 新建预设」，选好服务商、填上 API Key 和模型，阅读助手、翻译、快速解释、对话模式和记忆管理就能用了。</p>
+      <p v-if="!presets.length" class="preset-empty">还没有模型预设。点右上角「＋ 新建预设」，选好服务商、填上 API Key 和模型，阅读助手、学习规划、翻译、快速解释、对话模式、记忆管理和资料检索的 AI 辅助就能用了。</p>
       <div v-for="item in presets" :key="item.id" class="preset-item">
         <button type="button" class="preset-row" :data-uses="usesOf(item.id)" :data-tip="`编辑「${presetTitle(item)}」`" @click="editPreset(item.id)">
           <span class="preset-title">{{ presetTitle(item) }}</span>
@@ -406,13 +406,13 @@ defineExpose({ save, hasChanges: () => edited.value })
         <label v-if="task.key !== 'memory'">{{ task.label }}<select v-model="settings[task.field]" :aria-label="task.aria"><option v-for="item in presets" :key="item.id" :value="item.id">{{ presetTitle(item) }}（{{ presetDetail(item) }}）</option></select></label>
         <div v-else class="memory-task">
           <label>{{ task.label }}<select v-model="settings[task.field]" :aria-label="task.aria"><option v-for="item in presets" :key="item.id" :value="item.id">{{ presetTitle(item) }}（{{ presetDetail(item) }}）</option></select></label>
-          <label>思考强度<select :value="settings.memoryEffort || ''" aria-label="记忆管理的思考强度" :disabled="!memoryOptions.length" @input.stop @change="chooseMemoryEffort"><option value="">{{ EFFORT_NAMES[''] }}</option><option v-for="value in memoryOptions" :key="value" :value="value">{{ memoryEffortLabel(value) }}</option></select></label>
+          <label>思考强度<select :value="settings.memoryEffort || ''" aria-label="记忆管理与AI辅助资料排序的思考强度" :disabled="!memoryOptions.length" @input.stop @change="chooseMemoryEffort"><option value="">{{ EFFORT_NAMES[''] }}</option><option v-for="value in memoryOptions" :key="value" :value="value">{{ memoryEffortLabel(value) }}</option></select></label>
         </div>
       </template>
       <p v-if="memoryHigh" class="settings-note memory-warning" role="status">{{ HIGH_EFFORT_NOTE }}</p>
-      <p class="settings-note">阅读助手的预设也可以在输入栏的模型按钮里随时切换。阅读助手、翻译和快速解释的思考强度不在这里设：用的时候在输入栏的模型按钮里选，会记在当前这个预设上；翻译和快速解释照用所选预设的模型和这个强度（没选过就是模型默认），不做降级。「记忆管理」这一行同时选预设和思考强度，所有记忆总结（文档记忆、全局记忆）都用它：默认推荐低档；记忆总结会在后台自动运行，高强度会明显增加 API 消耗。</p>
+      <p class="settings-note">阅读助手的预设也可以在输入栏的模型按钮里随时切换；学习规划的「生成 AI 规划」也用这一行的预设和模型，思考强度在学习规划页按钮左边单独选（没选过就沿用输入栏里选的强度）。阅读助手、翻译和快速解释的思考强度不在这里设：用的时候在输入栏的模型按钮里选，会记在当前这个预设上；翻译和快速解释照用所选预设的模型和这个强度（没选过就是模型默认），不做降级。「记忆管理与AI辅助资料排序」这一行同时选预设和思考强度：所有记忆总结（文档记忆、全局记忆）和资料检索的 AI 辅助（查询改写、候选重排）都照用这里的模型和强度，不换小模型、不降级；默认推荐低档。记忆总结会在后台自动运行，资料检索每次搜索都要先等改写完成，高强度会明显增加 API 消耗并让搜索变慢。</p>
     </template>
-    <p v-else class="settings-note">新建预设后，在这里给阅读助手、翻译、快速解释和记忆管理各选一个；第一个预设会先用在这四处，记忆管理的思考强度默认取推荐的低档。</p>
+    <p v-else class="settings-note">新建预设后，在这里给阅读助手与学习规划、翻译、快速解释、记忆管理与AI辅助资料排序各选一个；第一个预设会先用在这四处，最后一行的思考强度默认取推荐的低档。</p>
 
     <details ref="docDetails" class="limit-settings"><summary>阅读助手每次对话</summary>
       <p id="doc-limit-help" class="settings-note">阅读助手每次提问使用这组预算。搜索页数和时间按单次搜索计算。模拟测试的规划和出题使用独立预算。</p>

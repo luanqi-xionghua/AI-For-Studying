@@ -46,7 +46,7 @@ describe('设置 → AI：模型预设（弹出窗口）', () => {
     await flushPromises()
     expect(rows(w)).toHaveLength(0)
     expect(w.find('.preset-empty').text()).toContain('还没有模型预设')
-    expect(byLabel(w, '阅读助手用的预设').exists()).toBe(false)
+    expect(byLabel(w, '阅读助手与学习规划用的预设').exists()).toBe(false)
     await button(w, '＋ 新建预设').trigger('click'); await flushPromises()
     expect(w.find('.form-title').text()).toBe('新建预设')
     expect([val(w, '服务商'), val(w, '模型')]).toEqual(['deepseek', 'deepseek-flash'])
@@ -55,7 +55,7 @@ describe('设置 → AI：模型预设（弹出窗口）', () => {
     await button(w, '添加').trigger('submit'); await flushPromises()
     expect(rows(w)).toHaveLength(1)
     expect(rows(w)[0].attributes('data-uses')).toBe('assistant translate explain memory')
-    expect(w.find('.settings-status').text()).toContain('阅读助手、翻译、快速解释和记忆管理先都用它')
+    expect(w.find('.settings-status').text()).toContain('阅读助手与学习规划、翻译、快速解释、记忆管理与AI辅助资料排序先都用它')
     expect(await (w.vm as any).save()).toBeTruthy()
     const id = stored().presets[0].id
     expect(id).toMatch(/^p-/)

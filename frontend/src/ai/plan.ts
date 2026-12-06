@@ -253,7 +253,7 @@ export function createPlanAi(deps: PlanAiDeps) {
     const check = planAvailability(deps.settings())
     if (check.ok) return { ok: true, reason: '' }
     if (check.reason === 'no-model') {
-      return { ok: false, reason: '阅读助手用的预设还没有选模型，请在设置 → AI 中选择模型' }
+      return { ok: false, reason: '「阅读助手与学习规划」用的预设还没有选模型，请在 设置 → AI 中选择模型' }
     }
     return { ok: false, reason: '在设置中配置 AI 模型后可用' }
   }
