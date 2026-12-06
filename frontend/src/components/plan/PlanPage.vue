@@ -8,8 +8,8 @@ import PlanOverview from './PlanOverview.vue'
 import PlanToday from './PlanToday.vue'
 import PlanTasks from './PlanTasks.vue'
 import PlanWeakCard from './PlanWeakCard.vue'
-import { planState, setPlanDocuments } from '../../plan/index.ts'
-import type { PlanAction, PlanDocInput } from '../../plan/types.ts'
+import { planState, setPlanDocuments, planAiEffortView, setPlanAiEffort } from '../../plan/index.ts'
+import type { PlanAction, PlanDocInput, PlanEffortView } from '../../plan/types.ts'
 import type { AddMilestoneInput, AddTaskInput, CreatePlanInput } from '../../plan/state.ts'
 
 const props = defineProps<{
@@ -29,6 +29,8 @@ const tasksRef = ref<{ focusSearch?: () => void }>()
 const editor = ref<null | { mode: 'create' | 'edit' }>(null)
 const confirmDelete = ref<null | { id: string; title: string }>(null)
 const memoryModule = shallowRef<typeof import('../../memory') | null>(null)
+const effortView = shallowRef<PlanEffortView>(planAiEffortView())
+function refreshEffort(): void { effortView.value = planAiEffortView() }
 
 const frozen = computed(() => state.saving === 'frozen')
 const hasArchived = computed(() => state.index.list.some(item => item.status === 'archived'))
@@ -41,12 +43,14 @@ const warningMessage = computed(() => {
 })
 
 function onVisible(): void {
-  if (document.visibilityState === 'visible' && state.view === 'ready') {
-    void planState.refreshSnapshot('visible')
+  if (document.visibilityState === 'visible') {
+    refreshEffort()
+    if (state.view === 'ready') void planState.refreshSnapshot('visible')
   }
 }
 
 onMounted(async () => {
+  refreshEffort()
   setPlanDocuments(props.documents)
   if (state.view === 'loading') await planState.load()
   else await planState.refreshSnapshot('mount', { immediate: true })
@@ -69,6 +73,7 @@ watch(() => props.documents, list => {
 }, { deep: true })
 
 watch(() => props.settingsVersion, () => {
+  refreshEffort()
   planState.refreshAiAvailability()
 })
 
@@ -132,6 +137,15 @@ function handleAddMilestone(input: AddMilestoneInput): void { void planState.add
 function handleToggleMilestone(id: string): void { void planState.toggleMilestone(id) }
 function handleRemoveMilestone(id: string): void { void planState.removeMilestone(id) }
 function handleToggleSuggestion(id: string): void { void planState.toggleSuggestionDone(id) }
+function handleSetEffort(value: string): void {
+  setPlanAiEffort(value)
+  refreshEffort()
+  planState.refreshAiAvailability()
+}
+function handleGenerate(): void {
+  refreshEffort()
+  void planState.generateAi()
+}
 async function handleAdoptMilestones(): Promise<void> {
   const added = await planState.adoptAiMilestones()
   emit('notify', added > 0 ? `已采纳 ${added} 个建议里程碑。` : '建议里程碑已在列表中。')
@@ -207,13 +221,15 @@ defineExpose({ focusSearch })
           :suggestions="state.suggestions"
           :ai="state.plan.ai"
           :ai-state="state.ai"
+          :effort="effortView"
           :show-ai="true"
           :readonly="state.readonly"
           :frozen="frozen"
           @action="emit('action', $event)"
           @toggle-done="handleToggleSuggestion"
-          @generate-ai="planState.generateAi()"
+          @generate-ai="handleGenerate"
           @cancel-ai="planState.cancelAi()"
+          @set-effort="handleSetEffort"
           @adopt-milestones="handleAdoptMilestones"
           @settings="emit('settings')"
         />

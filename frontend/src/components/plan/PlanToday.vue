@@ -1,29 +1,47 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import AppIcon from '../ui/AppIcon.vue'
-import type { PlanAction, PlanActionKind, PlanAiResult, PlanSuggestion } from '../../plan/types.ts'
+import type { PlanAction, PlanActionKind, PlanAiResult, PlanEffortView, PlanSuggestion } from '../../plan/types.ts'
 import type { PlanStateApi } from '../../plan/state.ts'
 
 const props = withDefaults(defineProps<{
   suggestions: { picked: PlanSuggestion[]; doneToday: PlanSuggestion[] }
   ai: PlanAiResult | null
   aiState: PlanStateApi['state']['ai']
+  effort?: PlanEffortView | null
   showAi?: boolean
   readonly: boolean
   frozen: boolean
-}>(), { showAi: false })
+}>(), { showAi: false, effort: null })
 
 const emit = defineEmits<{
   action: [action: PlanAction]
   'toggle-done': [id: string]
   'generate-ai': []
   'cancel-ai': []
+  'set-effort': [effort: string]
   'adopt-milestones': []
   settings: []
 }>()
 
 const disabled = computed(() => props.readonly || props.frozen)
 const totalMinutes = computed(() => props.suggestions.picked.reduce((sum, item) => sum + item.minutes, 0))
+const effortDisabled = computed(() => {
+  const view = props.effort
+  return disabled.value || !view?.available || !view.options.length
+    || props.aiState.status === 'running' || props.aiState.status === 'unavailable'
+})
+const effortTip = computed(() => {
+  const view = props.effort
+  if (!view) return ''
+  if (!view.available) return '在设置中配置 AI 模型后可选'
+  if (!view.options.length) return '这个模型没有可选的思考强度，按模型默认'
+  if (view.inherited) return '未单独选择：沿用阅读助手在输入栏选的强度'
+  return '只影响学习规划；思考强度越高越慢、消耗越多'
+})
+function pickEffort(event: Event): void {
+  emit('set-effort', (event.target as HTMLSelectElement).value)
+}
 
 const KIND_ICON: Record<PlanActionKind, string> = {
   read: 'book',
@@ -128,10 +146,23 @@ function formatAiTime(at: number): string {
         <div>
           <h3><AppIcon name="sparkle" :size="14" />AI 规划建议</h3>
           <p v-if="ai?.at" class="plan-ai-meta">
-            生成于 {{ formatAiTime(ai.at) }}<template v-if="ai.model"> · {{ ai.model }}</template>
+            生成于 {{ formatAiTime(ai.at) }}<template v-if="ai.model"> · {{ ai.model }}</template><template v-if="ai.effort"> · 思考强度 {{ effort?.names[ai.effort] ?? ai.effort }}</template>
           </p>
         </div>
         <div class="plan-ai-actions">
+          <label v-if="effort" class="plan-ai-effort" :data-tip="effortTip">
+            <span class="plan-ai-effort-text">思考强度</span>
+            <select
+              :value="effort.value"
+              aria-label="学习规划的思考强度"
+              :aria-describedby="effort.degraded ? 'plan-ai-effort-note' : undefined"
+              :disabled="effortDisabled"
+              @change="pickEffort"
+            >
+              <option value="">{{ effort.names[''] }}</option>
+              <option v-for="item in effort.options" :key="item.value" :value="item.value">{{ item.label }}</option>
+            </select>
+          </label>
           <button
             v-if="aiState.status === 'running'"
             type="button"
@@ -159,6 +190,10 @@ function formatAiTime(at: number): string {
           </button>
         </div>
       </div>
+
+      <p v-if="effort?.degraded" id="plan-ai-effort-note" class="plan-ai-note">
+        已选的「{{ effort.names[effort.wanted] ?? effort.wanted }}」当前模型不支持，这次按「{{ effort.names[''] }}」生成；换回支持它的模型后会自动恢复。
+      </p>
 
       <p v-if="aiState.message" class="plan-ai-note" role="status">{{ aiState.message }}</p>
 
@@ -349,6 +384,33 @@ function formatAiTime(at: number): string {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.plan-ai-effort {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.plan-ai-effort select {
+  height: 32px;
+  min-width: 96px;
+  padding: 4px 28px 4px 10px;
+  font-size: 12.5px;
+  background-position: right 9px center;
+}
+.plan-ai-effort select:disabled {
+  opacity: .55;
+  cursor: default;
+}
+@media (max-width: 560px) {
+  .plan-ai-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
 }
 .plan-ai-btn {
   padding: 6px 12px;

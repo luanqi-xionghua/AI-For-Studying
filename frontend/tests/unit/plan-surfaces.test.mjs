@@ -106,3 +106,24 @@ test('plan surfaces: 学习规划 AI 不设前端时限', async () => {
   assert.equal(PLAN_LIMITS.aiOutputChars, 6000)
   assert.equal(PLAN_LIMITS.aiCooldownMs, 60_000)
 })
+
+test('plan surfaces: 「生成 AI 规划」左边是思考强度选择', () => {
+  const today = source('components/plan/PlanToday.vue')
+  assert.ok(today.includes('aria-label="学习规划的思考强度"'))
+  assert.ok(today.includes("'set-effort'"))
+  const actionsStart = today.indexOf('class="plan-ai-actions"')
+  assert.ok(actionsStart >= 0, '未找到 plan-ai-actions')
+  const btnAt = today.indexOf('生成 AI 规划', actionsStart)
+  assert.ok(btnAt > actionsStart, '未找到「生成 AI 规划」按钮')
+  const beforeBtn = today.slice(actionsStart, btnAt)
+  assert.ok(beforeBtn.includes('<select'), '思考强度下拉框必须在「生成 AI 规划」之前')
+
+  const page = source('components/plan/PlanPage.vue')
+  assert.ok(page.includes(':effort="effortView"'))
+  assert.ok(page.includes('@set-effort="handleSetEffort"'))
+
+  const index = source('plan/index.ts')
+  assert.ok(index.includes('planEffortChoice('))
+  assert.ok(index.includes('aiEffort: prefs.aiEffort'))
+  assert.ok(index.includes('PLAN_UI_KEY'))
+})
