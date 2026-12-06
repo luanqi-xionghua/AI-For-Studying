@@ -5,6 +5,7 @@ import {
   localDay,
   normalizePlan,
   normalizePlanIndex,
+  normalizePlanUiPrefs,
   parseDay,
   salvageIndex,
   serializePlan,
@@ -214,4 +215,52 @@ test('serializePlan trims completed oldest stage tasks, ai.milestones, note in o
 test('localDay uses local calendar date at 00:30 local time (never UTC shift)', () => {
   const localHalfPastMidnight = new Date(2026, 5, 15, 0, 30, 0).getTime()
   assert.equal(localDay(localHalfPastMidnight), '2026-06-15')
+})
+
+test('normalizePlanUiPrefs：aiEffort 白名单与缺省', () => {
+  assert.deepEqual(normalizePlanUiPrefs(null), { version: 1, collapsed: {}, lastTab: 'today', aiEffort: null })
+  assert.deepEqual(normalizePlanUiPrefs({}), { version: 1, collapsed: {}, lastTab: 'today', aiEffort: null })
+  assert.equal(normalizePlanUiPrefs({ aiEffort: 'high' }).aiEffort, 'high')
+  assert.equal(normalizePlanUiPrefs({ aiEffort: '' }).aiEffort, '')
+  for (const bad of ['HIGH', 'turbo', 123, 'x'.repeat(50)]) {
+    assert.equal(normalizePlanUiPrefs({ aiEffort: bad }).aiEffort, null)
+  }
+  const prefs = normalizePlanUiPrefs({
+    lastTab: 'invalid',
+    collapsed: { ok: true, badVal: 'yes', ['k'.repeat(41)]: true, ['k'.repeat(40)]: false },
+    aiEffort: 'low',
+  })
+  assert.equal(prefs.lastTab, 'today')
+  assert.deepEqual(prefs.collapsed, { ok: true, ['k'.repeat(40)]: false })
+  assert.equal(prefs.aiEffort, 'low')
+  assert.equal(normalizePlanUiPrefs({ lastTab: 'weak' }).lastTab, 'weak')
+})
+
+test("normalizePlan：ai.effort 合法保留，旧数据与未知值读作 ''", () => {
+  const base = effort => ({
+    version: 1,
+    id: ID1,
+    title: '高数',
+    docs: [{ docId: 'd1', title: '高数.pdf', role: 'main' }],
+    ai: {
+      at: 1000,
+      inputHash: 'hash1',
+      model: 'gpt-5.4',
+      ...(effort === undefined ? {} : { effort }),
+      summary: '今日重点复习极限。',
+      milestones: [],
+      actions: [],
+    },
+  })
+
+  const kept = normalizePlan(base('xhigh'), ID1)
+  assert.equal(kept.plan.ai.effort, 'xhigh')
+  const roundTripped = normalizePlan(serializePlan(kept.plan), ID1)
+  assert.equal(roundTripped.plan.ai.effort, 'xhigh')
+
+  const legacy = normalizePlan(base(undefined), ID1)
+  assert.equal(legacy.plan.ai.effort, '')
+
+  const unknown = normalizePlan(base('turbo'), ID1)
+  assert.equal(unknown.plan.ai.effort, '')
 })

@@ -6,9 +6,9 @@
 
 import type {
   Plan, PlanAction, PlanAiMilestone, PlanAiResult, PlanDoc, PlanDocRole,
-  PlanIndex, PlanIndexEntry, PlanMilestone, PlanSource, PlanStatus, PlanSuggestion, PlanTask,
+  PlanIndex, PlanIndexEntry, PlanMilestone, PlanSource, PlanStatus, PlanSuggestion, PlanTask, PlanUiPrefs,
 } from './types.ts'
-import { PLAN_LIMITS } from './types.ts'
+import { PLAN_LIMITS, PLAN_AI_EFFORTS } from './types.ts'
 
 export class PlanError extends Error {
   readonly code: string
@@ -89,6 +89,11 @@ export function cleanDay(value: unknown): string {
   return Number.isNaN(parseDay(trimmed)) ? '' : trimmed
 }
 
+/** 思考强度白名单；未知值一律当作 ''。 */
+export function cleanEffort(value: unknown): string {
+  return typeof value === 'string' && (PLAN_AI_EFFORTS as readonly string[]).includes(value) ? value : ''
+}
+
 export function clampDay(day: string, maxDay: string): string {
   if (!day) return ''
   if (maxDay && day > maxDay) return maxDay
@@ -143,6 +148,18 @@ function parseMaybeJson(raw: unknown): { value: unknown; failed: boolean } {
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+/** localStorage['kaizhi.plan.ui.v1'] 的归一化（从 plan/index.ts 挪来，便于 Node 单测）。 */
+export function normalizePlanUiPrefs(raw: unknown): PlanUiPrefs {
+  const parsed = isPlainObject(raw) ? raw : {}
+  const lastTab = ['today', 'tasks', 'weak'].includes(parsed.lastTab as string) ? parsed.lastTab as PlanUiPrefs['lastTab'] : 'today'
+  const collapsed: Record<string, boolean> = {}
+  if (isPlainObject(parsed.collapsed)) {
+    for (const [k, v] of Object.entries(parsed.collapsed)) if (typeof v === 'boolean' && k.length <= 40) collapsed[k] = v
+  }
+  const aiEffort = typeof parsed.aiEffort === 'string' && (PLAN_AI_EFFORTS as readonly string[]).includes(parsed.aiEffort) ? parsed.aiEffort : null
+  return { version: 1, collapsed, lastTab, aiEffort }
 }
 
 export function normalizePlanIndex(raw: unknown): { index: PlanIndex; broken: boolean; newer: boolean } {
@@ -285,6 +302,7 @@ function normalizeAiResult(raw: unknown, docIds: Set<string>, examDate: string):
     at: nonNegInt(raw.at),
     inputHash: cleanLine(raw.inputHash, 40),
     model: cleanLine(raw.model, 80),
+    effort: cleanEffort(raw.effort),
     summary,
     milestones,
     actions,

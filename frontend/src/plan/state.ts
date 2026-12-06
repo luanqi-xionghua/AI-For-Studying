@@ -34,7 +34,9 @@ export type PlanStateDeps = {
   }
   ai?: {
     available(): { ok: boolean; reason: string }
-    generate(input: PlanAiInput, signal: AbortSignal): Promise<PlanAiResult>
+    /** 这次会用的思考强度；每次点「生成」时现取。不提供时按 ''。 */
+    effort?(): string
+    generate(input: PlanAiInput, signal: AbortSignal, options?: { effort?: string }): Promise<PlanAiResult>
   }
   now(): number
   uuid(): string
@@ -104,6 +106,7 @@ export function createPlanState(deps: PlanStateDeps) {
       status: 'idle' as 'idle' | 'running' | 'ok' | 'fallback' | 'cooldown' | 'unavailable',
       message: '',
       at: 0,
+      lastEffort: '',
     },
     saving: 'idle' as 'idle' | 'saving' | 'error' | 'frozen',
     showArchived: false,
@@ -133,6 +136,10 @@ export function createPlanState(deps: PlanStateDeps) {
     state.suggestions = pickSuggestions(list, plan.dailyMinutes, todayDoneIds(plan, snap.today))
   }
 
+  function currentEffort(): string {
+    return String(deps.ai?.effort?.() ?? '')
+  }
+
   function refreshAiAvailability(): void {
     if (state.ai.status === 'running') return
     if (!deps.ai) {
@@ -145,6 +152,10 @@ export function createPlanState(deps: PlanStateDeps) {
       state.ai.status = 'unavailable'
       state.ai.message = check.reason || '在设置中配置 AI 模型后可用'
     } else if (state.ai.status === 'unavailable') {
+      state.ai.status = 'idle'
+      state.ai.message = ''
+    } else if (state.ai.status === 'cooldown' && currentEffort() !== state.ai.lastEffort) {
+      // 冷却只拦同一强度的重复请求；换了强度立刻可以再生成
       state.ai.status = 'idle'
       state.ai.message = ''
     }
@@ -859,7 +870,8 @@ export function createPlanState(deps: PlanStateDeps) {
     }
   }
 
-  function startCooldown(): void {
+  function startCooldown(effort: string): void {
+    state.ai.lastEffort = effort
     if (aiCooldownTimer !== null) clearTimer(aiCooldownTimer)
     state.ai.at = deps.now()
     aiCooldownTimer = setTimer(() => {
@@ -877,14 +889,16 @@ export function createPlanState(deps: PlanStateDeps) {
     if (!deps.ai || !deps.ai.available().ok) return null
     const input = buildAiInput(state.plan, state.snapshot)
     const hash = planInputHash(input)
-    // 同输入且仍在当天：直接复用已生成的 AI 规划，不重复消耗额度
-    if (state.plan.ai && state.plan.ai.inputHash === hash && localDay(state.plan.ai.at) === input.today) {
+    const effort = currentEffort()
+    // 同输入、同一天、同一思考强度：直接复用，不重复消耗额度；换了强度就重新生成
+    if (state.plan.ai && state.plan.ai.inputHash === hash && localDay(state.plan.ai.at) === input.today
+      && (state.plan.ai.effort || '') === effort) {
       state.ai.status = 'ok'
-      state.ai.message = '今日学习状态未变化，已复用本次 AI 规划'
+      state.ai.message = '今日学习状态与思考强度都没有变化，已复用本次 AI 规划'
       return state.plan.ai
     }
     const now = deps.now()
-    if (state.ai.at > 0 && now - state.ai.at < PLAN_LIMITS.aiCooldownMs) {
+    if (state.ai.at > 0 && now - state.ai.at < PLAN_LIMITS.aiCooldownMs && state.ai.lastEffort === effort) {
       state.ai.status = 'cooldown'
       state.ai.message = '刚生成过规划，请稍候再试'
       return null
@@ -894,9 +908,9 @@ export function createPlanState(deps: PlanStateDeps) {
     aiController = controller
     const planId = state.plan.id
     state.ai.status = 'running'
-    state.ai.message = '正在根据你的进度与薄弱点生成建议…'
+    state.ai.message = '正在根据你的进度与薄弱点生成建议…思考强度越高用时越长，可随时点「停止生成」。'
     try {
-      const result = await deps.ai.generate(input, controller.signal)
+      const result = await deps.ai.generate(input, controller.signal, { effort })
       if (controller.signal.aborted || state.plan?.id !== planId) return null
       const ok = await mutateCurrentPlan(plan => {
         plan.ai = result
@@ -904,7 +918,7 @@ export function createPlanState(deps: PlanStateDeps) {
       if (!ok) return null
       state.ai.status = 'ok'
       state.ai.message = ''
-      startCooldown()
+      startCooldown(effort)
       return result
     } catch (error) {
       if (controller.signal.aborted) {
@@ -917,7 +931,7 @@ export function createPlanState(deps: PlanStateDeps) {
       const msg = error instanceof Error ? error.message : String(error)
       state.ai.status = 'fallback'
       state.ai.message = `AI 建议暂不可用，已显示本地建议（原因：${msg || '请求失败'}）`
-      startCooldown()
+      startCooldown(effort)
       return null
     } finally {
       if (aiController === controller) aiController = null

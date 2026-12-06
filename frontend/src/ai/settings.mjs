@@ -9,7 +9,7 @@ const storageKey = 'paperdesk.ai.settings.v1';
  * 模型预设：一个预设 = 服务商 + 接口地址 + 协议 + 模型 + 思考强度 + Fast（加一个可选的名字）。
  * 阅读助手、翻译、快速解释各从预设里选一个：assistantPreset / translationPreset / explainPreset。
  * 记忆管理也从预设里选一个（memoryPreset），并且单独记一个思考强度（memoryEffort）。
- * 资料检索的 AI 辅助沿用记忆管理那一行的预设与思考强度。
+ * 学习规划沿用阅读助手的预设，思考强度可在学习规划页单独选（存 kaizhi.plan.ui.v1）；资料检索的 AI 辅助沿用记忆管理那一行的预设与思考强度。
  * API Key 不放在预设里：相同服务商与地址共用；由 Python 管理，不向界面读回明文。
  *
  * 顶层的 provider / baseUrl / protocol / model / effort / fast 始终等于阅读助手正在用的那个预设，
@@ -216,4 +216,29 @@ export function oneShotSettings(kind, main = loadAiSettings(), translation) {
   if (kind === 'explain') return explainSettings(main);
   if (kind === 'discover') return memorySettings(main);
   return main?.presets ? main : normalizeAiSettings(main);
+}
+
+/**
+ * wanted 在这个预设的模型上能不能用：能用（含 ''）照用；不能用按 ''（模型默认），degraded 为真。
+ * 没有预设：options 为空、effort 为 ''、degraded 为假（这时 AI 本来就不可用）。
+ */
+export function resolveEffort(preset, wanted) {
+  const options = memoryEffortOptions(preset);
+  const value = typeof wanted === 'string' ? wanted : '';
+  const ok = value === '' || options.includes(value);
+  return { options, effort: ok ? value : '', degraded: Boolean(preset) && !ok };
+}
+
+/**
+ * 学习规划这次用的思考强度。chosen 来自 localStorage['kaizhi.plan.ui.v1'].aiEffort：
+ * 不是字符串（null，没单独选过）→ 沿用阅读助手预设上记着的强度（输入栏里选的），与改造前一致。
+ * @param {any} [main]
+ * @param {string | null} [chosen]
+ */
+export function planEffortChoice(main = loadAiSettings(), chosen = null) {
+  const settings = main?.presets ? main : normalizeAiSettings(main);
+  const preset = settings.presets.find(item => item.id === settings.assistantPreset);
+  const inherited = typeof chosen !== 'string';
+  const wanted = inherited ? String(preset?.effort ?? '') : chosen;
+  return { ...resolveEffort(preset, wanted), wanted, inherited };
 }

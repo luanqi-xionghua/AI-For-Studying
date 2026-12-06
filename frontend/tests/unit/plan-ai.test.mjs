@@ -341,3 +341,141 @@ test('planAvailability 与 rerankAvailability 各看各的预设', () => {
   assert.deepEqual(planAvailability({ presets: [], model: 'm' }), { ok: false, reason: 'no-preset' })
   assert.deepEqual(planAvailability({ presets: [{ id: 'p1' }], model: '' }), { ok: false, reason: 'no-model' })
 })
+
+test('createPlanAi: 思考强度透传给 complete 并写进结果', async () => {
+  const payload = '```json\n' + JSON.stringify(validPayload()) + '\n```'
+  let captured = null
+
+  // ① generate 显式传 effort
+  const ai1 = createPlanAi({
+    settings: () => ({ presets: [{ id: 'p1' }], model: 'mock-model', effort: 'low' }),
+    effort: () => 'low',
+    async complete(options) { captured = options; return payload },
+  })
+  const r1 = await ai1.generate(sampleInput(), new AbortController().signal, { effort: 'high' })
+  assert.equal(captured.effort, 'high')
+  assert.equal(r1.effort, 'high')
+
+  // ② 不传 options，使用 deps.effort
+  const ai2 = createPlanAi({
+    settings: () => ({ presets: [{ id: 'p1' }], model: 'mock-model', effort: 'high' }),
+    effort: () => 'low',
+    async complete(options) { captured = options; return payload },
+  })
+  const r2 = await ai2.generate(sampleInput(), new AbortController().signal)
+  assert.equal(captured.effort, 'low')
+  assert.equal(r2.effort, 'low')
+
+  // ③ 两者都没有，回落到 settings().effort
+  const ai3 = createPlanAi({
+    settings: () => ({ presets: [{ id: 'p1' }], model: 'mock-model', effort: 'medium' }),
+    async complete(options) { captured = options; return payload },
+  })
+  const r3 = await ai3.generate(sampleInput(), new AbortController().signal)
+  assert.equal(captured.effort, 'medium')
+  assert.equal(r3.effort, 'medium')
+
+  // ④ 非法值透传给 complete 但落盘结果经白名单清洗为 ''
+  const ai4 = createPlanAi({
+    settings: () => ({ presets: [{ id: 'p1' }], model: 'mock-model' }),
+    effort: () => 'turbo',
+    async complete(options) { captured = options; return payload },
+  })
+  const r4 = await ai4.generate(sampleInput(), new AbortController().signal)
+  assert.equal(captured.effort, 'turbo')
+  assert.equal(r4.effort, '')
+})
+
+test('planState.generateAi: 复用与冷却按思考强度区分', async () => {
+  const kv = new Map()
+  let now = new Date(2026, 5, 10, 10, 0, 0).getTime()
+  let calls = 0
+  let current = 'low'
+  let uuidSeq = 0
+
+  const store = createPlanStore({
+    async getSetting(k) { return kv.has(k) ? kv.get(k) : null },
+    async setSetting(k, v) { kv.set(k, v) },
+    async deleteSetting(k) { kv.delete(k) },
+  })
+
+  const ai = createPlanAi({
+    settings: () => ({ presets: [{ id: 'p1' }], model: 'mock-gpt' }),
+    effort: () => current,
+    now: () => now,
+    async complete() {
+      calls++
+      return '```json\n' + JSON.stringify(validPayload()) + '\n```'
+    },
+  })
+
+  const planState = createPlanState({
+    store,
+    sources: {
+      documents: () => [
+        { id: DOC_1, name: '高等数学上册.pdf', kind: 'pdf', page: 25, pageCount: 200, progress: 0.3, lastOpenedAt: now - 86_400_000 },
+        { id: DOC_2, name: '高数习题集.pdf', kind: 'pdf', page: 10, pageCount: 120, progress: 0.1, lastOpenedAt: now - 86_400_000 },
+      ],
+      loadMemory: async () => ({ memory: null, newer: false }),
+      getSetting: async k => (kv.has(k) ? kv.get(k) : null),
+    },
+    ai,
+    now: () => now,
+    uuid: () => `11111111-1111-4111-8111-${String(++uuidSeq).padStart(12, '0')}`,
+    ocrEnabled: () => false,
+    setTimer() { return 1 },
+    clearTimer() {},
+  })
+
+  await planState.load()
+  await planState.createPlan({
+    title: '高数冲刺',
+    course: '高等数学',
+    examDate: '2026-06-20',
+    docs: [
+      { docId: DOC_1, title: '高等数学上册.pdf', role: 'main' },
+      { docId: DOC_2, title: '高数习题集.pdf', role: 'exercise' },
+    ],
+  })
+
+  // ① current='low' 生成
+  const r1 = await planState.generateAi()
+  assert.ok(r1)
+  assert.equal(calls, 1)
+  assert.equal(planState.state.plan.ai.effort, 'low')
+
+  // ② 同强度复用
+  now += 120_000
+  const r2 = await planState.generateAi()
+  assert.ok(r2)
+  assert.equal(calls, 1)
+  assert.match(planState.state.ai.message, /已复用/)
+
+  // ③ 换强度 'high'（不前进时间）→ 不复用、不被冷却拦
+  current = 'high'
+  const r3 = await planState.generateAi()
+  assert.ok(r3)
+  assert.equal(calls, 2)
+  assert.equal(planState.state.plan.ai.effort, 'high')
+
+  // ④ 10 秒后切回 'low' → 不同于 lastEffort('high')，也不被冷却拦
+  now += 10_000
+  current = 'low'
+  const r4 = await planState.generateAi()
+  assert.ok(r4)
+  assert.equal(calls, 3)
+  assert.equal(planState.state.plan.ai.effort, 'low')
+
+  // ⑤ 10 秒后改备注、仍为 'low' → 命中冷却
+  now += 10_000
+  await planState.updatePlan({ note: '新增重点：微分方程' })
+  const r5 = await planState.generateAi()
+  assert.equal(r5, null)
+  assert.equal(planState.state.ai.status, 'cooldown')
+  assert.equal(calls, 3)
+
+  // ⑥ 换强度 'high' 并刷新可用性 → 冷却复位为 idle
+  current = 'high'
+  planState.refreshAiAvailability()
+  assert.equal(planState.state.ai.status, 'idle')
+})

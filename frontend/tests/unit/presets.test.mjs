@@ -1,6 +1,6 @@
 import { test, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { loadAiSettings, normalizeAiSettings, saveAiSettings, saveModelChoice, saveTranslationChoice, saveTaskPreset, translationSettings, explainSettings, presetFor, credentialSlot, hasPresets, MAX_PRESETS, PRESETS_VERSION, memorySettings, oneShotSettings, OWN_PRESET_KINDS } from '../../src/ai/settings.mjs'
+import { loadAiSettings, normalizeAiSettings, saveAiSettings, saveModelChoice, saveTranslationChoice, saveTaskPreset, translationSettings, explainSettings, presetFor, credentialSlot, hasPresets, MAX_PRESETS, PRESETS_VERSION, memorySettings, oneShotSettings, OWN_PRESET_KINDS, resolveEffort, planEffortChoice, MEMORY_FALLBACK_EFFORTS } from '../../src/ai/settings.mjs'
 import { normalizeDocumentLimits } from '../../src/shared/document-limits.mjs'
 import { normalizeRequestLimits } from '../../src/shared/request-queue.mjs'
 import { presetTitle, presetDetail } from '../../src/ai/presets.ts'
@@ -270,4 +270,61 @@ test('oneShotSettings 其余用途的路由', () => {
 test('OWN_PRESET_KINDS 只含 translate / explain / discover', () => {
   assert.deepEqual(OWN_PRESET_KINDS, ['translate', 'explain', 'discover'])
   assert.equal(Object.isFrozen(OWN_PRESET_KINDS), true)
+})
+
+test('resolveEffort：已知 / 自定义 / 无档位 / 无预设', () => {
+  const gpt = mine('p-gpt', 'openai', 'gpt-5.4')
+  assert.deepEqual(resolveEffort(gpt, 'xhigh'), {
+    options: ['none', 'low', 'medium', 'high', 'xhigh'],
+    effort: 'xhigh',
+    degraded: false,
+  })
+  const ds = mine('p-ds', 'deepseek', 'deepseek-flash')
+  assert.deepEqual(resolveEffort(ds, 'medium'), {
+    options: ['none', 'low', 'high', 'max'],
+    effort: '',
+    degraded: true,
+  })
+  const custom = mine('p-cus', 'custom', 'deepseek-flash', { baseUrl: 'https://gw.example/v1' })
+  const cusRes = resolveEffort(custom, 'max')
+  assert.deepEqual(cusRes.options, [...MEMORY_FALLBACK_EFFORTS])
+  assert.equal(cusRes.effort, '')
+  assert.equal(cusRes.degraded, true)
+
+  const kimi = mine('p-kimi', 'kimi', 'kimi-latest')
+  assert.deepEqual(resolveEffort(kimi, 'low'), { options: [], effort: '', degraded: true })
+  assert.deepEqual(resolveEffort(kimi, ''), { options: [], effort: '', degraded: false })
+  assert.deepEqual(resolveEffort(ds, ''), { options: ['none', 'low', 'high', 'max'], effort: '', degraded: false })
+  assert.deepEqual(resolveEffort(undefined, 'high'), { options: [], effort: '', degraded: false })
+})
+
+test('planEffortChoice：沿用、自选与换模型回退', () => {
+  const presets = [
+    mine('p-gpt', 'openai', 'gpt-5.4', { effort: 'high' }),
+    mine('p-ds', 'deepseek', 'deepseek-flash', { effort: 'low' }),
+  ]
+  const onGpt = normalizeAiSettings({ presetsVersion: PRESETS_VERSION, presets, assistantPreset: 'p-gpt' })
+  const inherited = planEffortChoice(onGpt, null)
+  assert.equal(inherited.effort, 'high')
+  assert.equal(inherited.wanted, 'high')
+  assert.equal(inherited.inherited, true)
+  assert.equal(inherited.degraded, false)
+
+  const picked = planEffortChoice(onGpt, 'low')
+  assert.equal(picked.effort, 'low')
+  assert.equal(picked.inherited, false)
+  assert.equal(picked.degraded, false)
+
+  // 自选 'xhigh' 后把阅读助手切到 DeepSeek → 降级为 '' 但保留 wanted='xhigh'
+  const onDs = normalizeAiSettings({ presetsVersion: PRESETS_VERSION, presets, assistantPreset: 'p-ds' })
+  const degraded = planEffortChoice(onDs, 'xhigh')
+  assert.equal(degraded.effort, '')
+  assert.equal(degraded.degraded, true)
+  assert.equal(degraded.wanted, 'xhigh')
+  assert.equal(degraded.inherited, false)
+
+  // 切回 GPT → 自动恢复 'xhigh'
+  const restored = planEffortChoice(onGpt, 'xhigh')
+  assert.equal(restored.effort, 'xhigh')
+  assert.equal(restored.degraded, false)
 })

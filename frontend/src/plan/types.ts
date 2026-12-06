@@ -51,6 +51,9 @@ export const PLAN_LIMITS = Object.freeze({
   weakTop: 8,
 })
 
+/** 学习规划可记录的思考强度；与 ai/presets.ts 的 MemoryEffort 保持一致（'' = 模型默认）。纯层不 import ai/*，单独列白名单。 */
+export const PLAN_AI_EFFORTS = Object.freeze(['', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const)
+
 export type PlanStatus = 'active' | 'archived'
 export type PlanDocRole = 'main' | 'reference' | 'exercise'
 export type PlanSource = 'user' | 'ai' | 'suggestion'
@@ -127,6 +130,8 @@ export type PlanAiResult = {
   at: number
   inputHash: string
   model: string
+  /** 生成这份规划时实际使用的思考强度；'' = 模型默认（1.4.0 及更早生成的结果也读作 ''）。 */
+  effort: string
   /** ≤ 300 字。 */
   summary: string
   /** 只是「建议」；用户点「采纳」才写入 Plan.milestones（source:'ai'）。 */
@@ -291,6 +296,25 @@ export type PlanUiPrefs = {
   version: 1
   collapsed: Record<string, boolean>
   lastTab: 'today' | 'tasks' | 'weak'
+  /** 学习规划自选的思考强度；null = 没单独选过，沿用阅读助手的强度。 */
+  aiEffort: string | null
+}
+
+/** 「生成 AI 规划」左边的思考强度下拉框。由 plan/index.ts 组装，组件只负责显示。 */
+export type PlanEffortView = {
+  /** 至少有一个模型预设。 */
+  available: boolean
+  /** 这次实际会用的强度（'' = 模型默认）。 */
+  value: string
+  /** 用户选的强度（或沿用阅读助手的强度）。 */
+  wanted: string
+  inherited: boolean
+  /** wanted 当前模型不支持，已按模型默认。 */
+  degraded: boolean
+  /** 不含 ''（模型默认由模板固定渲染在第一项）。 */
+  options: { value: string; label: string }[]
+  /** 档位中文名，含 ''：'模型默认'。 */
+  names: Record<string, string>
 }
 
 export const ROLE_LABELS: Record<PlanDocRole, string> = {

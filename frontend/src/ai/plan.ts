@@ -10,7 +10,7 @@ import type {
 } from '../plan/types.ts'
 import { PLAN_LIMITS } from '../plan/types.ts'
 import {
-  cleanDay, cleanLine, cleanMultiline, localDay, parseDay,
+  cleanDay, cleanEffort, cleanLine, cleanMultiline, localDay, parseDay,
   sliceCodePoints, stripUrlsAndAngles, validateSuggestion,
 } from '../plan/normalize.ts'
 import { PLAN_SYSTEM, buildPlanPrompt, planInputHash } from '../plan/prompts.ts'
@@ -50,6 +50,8 @@ export type ValidatePlanAiContext = {
   model: string
   inputHash: string
   at: number
+  /** 实际使用的思考强度，写进结果。 */
+  effort?: string
 }
 
 function maxMilestoneDue(examDate: string, today: string): string {
@@ -217,6 +219,7 @@ export function validatePlanAi(raw: unknown, ctx: ValidatePlanAiContext): PlanAi
     at: ctx.at,
     inputHash: ctx.inputHash,
     model: cleanLine(ctx.model, 80),
+    effort: cleanEffort(ctx.effort),
     summary,
     milestones,
     actions,
@@ -229,14 +232,22 @@ export type PlanAiDeps = {
     systemPrefix: string
     messages: { role: 'user'; content: string }[]
     signal: AbortSignal
+    /** '' = 模型默认。 */
+    effort: string
     onDelta?: (delta: string, all: string) => void
   }) => Promise<string>
   settings: () => any
+  /** 这次学习规划用的思考强度（plan/index.ts 接 planEffortChoice）；不传时沿用 settings().effort。 */
+  effort?: () => string
   now?: () => number
 }
 
 export function createPlanAi(deps: PlanAiDeps) {
   const now = deps.now || (() => Date.now())
+
+  function effort(): string {
+    return String((deps.effort ? deps.effort() : deps.settings()?.effort) ?? '')
+  }
 
   function available(): { ok: boolean; reason: string } {
     const check = planAvailability(deps.settings())
@@ -247,7 +258,7 @@ export function createPlanAi(deps: PlanAiDeps) {
     return { ok: false, reason: '在设置中配置 AI 模型后可用' }
   }
 
-  async function generate(input: PlanAiInput, signal: AbortSignal): Promise<PlanAiResult> {
+  async function generate(input: PlanAiInput, signal: AbortSignal, options: { effort?: string } = {}): Promise<PlanAiResult> {
     const check = available()
     if (!check.ok) throw new Error(check.reason)
     if (signal.aborted) {
@@ -258,6 +269,7 @@ export function createPlanAi(deps: PlanAiDeps) {
 
     const currentSettings = deps.settings()
     const modelName = String(currentSettings?.model || '')
+    const chosen = typeof options.effort === 'string' ? options.effort : effort()
     const hash = planInputHash(input)
 
     // 不设前端时限：高思考强度可能要几分钟。「停止生成」、切走页面、换计划都经 signal 取消；
@@ -274,6 +286,7 @@ export function createPlanAi(deps: PlanAiDeps) {
         systemPrefix: PLAN_SYSTEM,
         messages: [{ role: 'user', content: buildPlanPrompt(input) }],
         signal: inner.signal,
+        effort: chosen,
         onDelta: (_delta, all) => {
           if (all.length > PLAN_LIMITS.aiOutputChars) {
             tooLong = true
@@ -291,6 +304,7 @@ export function createPlanAi(deps: PlanAiDeps) {
         model: modelName,
         inputHash: hash,
         at: now(),
+        effort: chosen,
       })
       if (!validated) throw new Error('生成的建议未通过校验')
       return validated
@@ -303,5 +317,5 @@ export function createPlanAi(deps: PlanAiDeps) {
     }
   }
 
-  return { available, generate }
+  return { available, effort, generate }
 }
