@@ -498,9 +498,9 @@ SQLite `settings` 表：`memory.v1.index`、`memory.v1.global`、`memory.v1.doc.
 - GitHub Release：<https://github.com/luanqi-xionghua/AI-For-Studying/releases/tag/v1.4.0>（非 draft、非 prerelease，title「阅迁星穹 1.4.0」）。GitHub API 记录的三个资产 `size` 与 `digest` 与上表完全一致。
 - 更新器实测：用真实 GitHub API 模拟停在 `1.3.0` 的客户端调用 `Updates.update_check()`（`setup` 与 `portable` 两种形态），均返回 `version=1.4.0`、`tag=v1.4.0`；停在 `1.4.0` 时返回 `None`。未实际下载或安装。
 
-## 学习规划思考强度 · 去除规划时限 · 资料检索改用记忆管理预设（待发版）
+## 学习规划思考强度 · 去除规划时限 · 资料检索改用记忆管理预设（1.4.5）
 
-> 分支：`feat/plan-effort-and-discover-preset`（基于 `main @ 377e40c` / v1.4.0，未改 `VERSION`，未推送，未发版）。完整方案见 `docs/plan-ai-effort-and-discover-preset.md`。
+> 由 `feat/plan-effort-and-discover-preset`（C1–C7，基于 `main @ 377e40c`）快进合入 `main` 并发布为 `v1.4.5`。完整方案见 `docs/plan-ai-effort-and-discover-preset.md`。
 
 ### 需求与决策摘要（D1–D4）
 
@@ -533,3 +533,17 @@ SQLite `settings` 表：`memory.v1.index`、`memory.v1.global`、`memory.v1.doc.
 - **前端构建**：`npm.cmd --prefix frontend run build`（`prepare-assets` + `vue-tsc --noEmit` + Vite）通过。
 - **后端单测**：`.\.venv\Scripts\python.exe -m unittest discover -s backend/tests -t . -v` → **Ran 140 tests, OK (skipped=2)**；`git diff --stat main -- backend/` 为空。
 - **组件模拟测试（`tests/sim/`）**：未运行（不在 `npm test` 且不联网安装临时依赖；已同步更新 `frontend/tests/sim/presets-ui.spec.ts` 中的标签与提示断言）。
+
+### 1.4.5 发布（2026-12-06）
+
+- 版本：`backend/__init__.py` 的 `VERSION`、`frontend/package.json`、`frontend/package-lock.json` 统一为 **1.4.5**；tag **`v1.4.5`**（轻量标签，指向 `main` 发布提交 `3045edd`，其下由 `feat/plan-effort-and-discover-preset` 快进合入 C1–C7 全部提交）。
+- 内容：学习规划自选思考强度（独立存本机、切换不支持模型自动回退与恢复、复用与冷却按强度区分）、去除学习规划前端 60 秒时限、资料检索 AI 辅助改用记忆管理预设与思考强度（按强度分档超时），以及「设置 → AI → 各处默认预设」第一、四行改名。完整说明见 `docs/release-notes-1.4.5.md`，与 GitHub Release `v1.4.5` 正文一致。
+- 验证（本机实跑）：`scripts\build-windows.ps1 -Test -Release` 退出码 0（前端 **768/768**、后端 **Ran 140 tests, OK (skipped=2)**；打包后 EXE 的 `--harness-smoke`、`--smoke`、`--ocr-smoke` 三项全部 passed → NSIS 安装包 → `dist\release\`）。
+- 发布物（`dist\release\`，已上传 GitHub Release）：
+  | 文件 | 大小（字节） | SHA-256 |
+  |---|---:|---|
+  | `YueqianXingqiong-1.4.5-setup.exe` | 197297983 | `a59e9417392743b233cebc4af2753b8862bab9bb396f8d5bffad99e8b6b14749` |
+  | `YueqianXingqiong-1.4.5-portable.zip` | 281421463 | `e1dfd196845bcf42ea1c1613268f59a0bd731140882c10ad41f455aa69349bef` |
+  | `SHA256SUMS.txt` | 201 | `236d87dafcffcd4f4d889a93fff794077bfe52c3c9e3e9ce39bf73beaa018a82` |
+- GitHub Release：<https://github.com/luanqi-xionghua/AI-For-Studying/releases/tag/v1.4.5>（非 draft、非 prerelease，title「阅迁星穹 1.4.5」）。GitHub API 记录的三个资产 `size` 与 `digest` 与上表完全一致。
+- 更新器实测：用 `gh api` 拉取线上 Release JSON，模拟停在 `1.4.0` 的冻结客户端调用 `Updates.update_check()`（`setup` 与 `portable` 两种形态），均返回 `version=1.4.5`、`tag=v1.4.5` 且 `installer` 指向 `YueqianXingqiong-1.4.5-setup.exe` 与对应 SHA-256；停在 `1.4.5` 时返回 `None`。未实际下载或安装。
