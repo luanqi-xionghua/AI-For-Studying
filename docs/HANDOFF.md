@@ -291,7 +291,7 @@ SQLite `settings` 表：`memory.v1.index`、`memory.v1.global`、`memory.v1.doc.
 ### 1.2.0 增补：查询改写（AI 辅助的第一步）
 
 - 位置：`frontend/src/ai/materials.ts`（`REWRITE_SYSTEM` / `parseRewrite` / `rewriteQuery`）+ `materials/state.ts` 的 `submit()`（`rewriteForSearch`）。
-- 时机：`prefs.aiRerank` 为真、`rerankAvailable().ok` 为真、查询长度 ≥ 2 时，先调一次小模型（`kind:'discover'`、`fast:true`、阅读助手预设）把口语改写成「规范课程名 + 资料类型」。
+- 时机：`prefs.aiRerank` 为真、`rerankAvailable().ok` 为真、查询长度 ≥ 2 时，先调一次小模型（`kind:'discover'`、`fast:true`、阅读助手预设）把口语改写成「规范课程名 + 资料类型」。（之后改为记忆管理那一行的预设与强度，见文末）
 - 兜底：改写失败/超时（8s）/输出为空/越界，一律回落到原查询；改写后 `found=false` 时用原话再搜一次，原话有结果就以原话为准。
 - 展示：`state.search.rewritten` 非空时，页面在搜索框下方显示「已按「…」检索」。
 - 接口开关：页面上的「AI 排序」改名为「AI 辅助」，一处开关同时管改写与重排。
@@ -458,7 +458,7 @@ SQLite `settings` 表：`memory.v1.index`、`memory.v1.global`、`memory.v1.doc.
 - **独立缓存库（不进文档库备份）**：
   - `<数据目录>/ocr.sqlite3`（WAL 模式；含 `meta`、`docs`、`pages`、`page_search` FTS5 trigram；独立于 `library.sqlite3`，可随时清空或删除重建）。
 - **`localStorage` 键**：
-  - `kaizhi.plan.ui.v1`（当前选中计划与筛选偏好）、`kaizhi.ocr.v1`（自动单页识别、文档库搜索合并、后台占用、语言与忽略提示列表）。
+  - `kaizhi.plan.ui.v1`（设备本地 UI 偏好：折叠状态、上次标签页、学习规划自选的思考强度 `aiEffort`）、`kaizhi.ocr.v1`（自动单页识别、文档库搜索合并、后台占用、语言与忽略提示列表）。
 - **新增后端白名单命令（`server.py` `OCR` 集合）**：
   - `ocr_status`、`ocr_probe`、`ocr_page`、`ocr_pages`、`ocr_put_text`、`ocr_batch`、`ocr_cancel`、`ocr_clear`、`ocr_search`、`ocr_open_language_settings`。
 - **明确未改文件**：`backend/services/library.py`、`word.py`、`updates.py`、`tempdocs.py`、`materials*.py`、`exams.py`、`runtime/harness.py`、`core/{desktop,windows,applog}.py`、`harness/*`、`frontend/src/shared/{storage-gate.ts,document-tools.mjs,document-limits.mjs}`、`reader/core/text-index.mjs`、`memory/*`、`exam/{types,storage,state}.ts`。
@@ -497,3 +497,39 @@ SQLite `settings` 表：`memory.v1.index`、`memory.v1.global`、`memory.v1.doc.
   | `SHA256SUMS.txt` | 201 | `ef899a8a02b7478909ee1d5be6742e5dd97af6e94016af0c43ac177fdb310ccb` |
 - GitHub Release：<https://github.com/luanqi-xionghua/AI-For-Studying/releases/tag/v1.4.0>（非 draft、非 prerelease，title「阅迁星穹 1.4.0」）。GitHub API 记录的三个资产 `size` 与 `digest` 与上表完全一致。
 - 更新器实测：用真实 GitHub API 模拟停在 `1.3.0` 的客户端调用 `Updates.update_check()`（`setup` 与 `portable` 两种形态），均返回 `version=1.4.0`、`tag=v1.4.0`；停在 `1.4.0` 时返回 `None`。未实际下载或安装。
+
+## 学习规划思考强度 · 去除规划时限 · 资料检索改用记忆管理预设（待发版）
+
+> 分支：`feat/plan-effort-and-discover-preset`（基于 `main @ 377e40c` / v1.4.0，未改 `VERSION`，未推送，未发版）。完整方案见 `docs/plan-ai-effort-and-discover-preset.md`。
+
+### 需求与决策摘要（D1–D4）
+
+- **D1 学习规划自选思考强度**：学习规划继续沿用第 1 行「阅读助手与学习规划」的模型预设，但思考强度独立存放在设备本地 `localStorage['kaizhi.plan.ui.v1'].aiEffort`（`string | null`），不写回 `assistantPreset.effort`（避免串改阅读助手主对话、`/btw`、`/compress`）。未单独选择（`null`）时沿用阅读助手预设上记着的强度；换到不支持该档位的模型时按 `''`（模型默认）生成并展示降级提示，不覆盖已存选择，换回支持该档位的模型后自动恢复。`PlanAiResult` 新增 `effort` 字段，同日复用与 60 秒冷却均按思考强度区分（换强度立即可重新生成）。
+- **D2 去除学习规划前端 60 秒时限**：删除 `ai/plan.ts` 的 `timeoutPromise` / `Promise.race` / 计时器参数，删除 `PLAN_LIMITS.aiTimeoutMs`；保留 6000 字正文上限（不统计推理内容）与「停止生成」/ 切页 / 换计划取消链路；后端 `backend/runtime/harness.py` 的 600 秒单请求兜底保持不变（后端零改动）。
+- **D3 资料检索 AI 辅助改用记忆管理预设与思考强度**：先拆分 `ai/plan.ts` 对 `ai/materials.ts` 的隐式耦合（新增 `planAvailability`），再将 `complete({ kind: 'discover' })` 路由至 `oneShotSettings('discover')` = `memorySettings(main)`（照用第 4 行模型与 `memoryEffort`，移除 `fast: true`），可用性判定改看 `memorySettings`（`preset === null` 视作 `no-preset`），超时按思考强度分档（`DISCOVER_TIMEOUTS` / `discoverTimeouts`：改写 12 / 15 / 20 秒，重排 30 / 60 / 90 秒；`''` 先换算为模型的 `defaultEffort`）。
+- **D4 各处默认预设改名**：`AiSettings.vue` 第 1 行改名「阅读助手与学习规划」，第 4 行改名「记忆管理与AI辅助资料排序」，同步更新关联提示、高强度确认框、底部说明、`memory/summarize.ts` 与 `SettingsDialog.vue`；`TASKS.key`（`assistant` / `memory`）、`data-uses`、存储键与字段名全部保持不变。
+
+### 改动文件清单
+
+- **源码**：`frontend/src/ai/{settings.mjs,complete.ts,materials.ts,plan.ts}`、`frontend/src/materials/{types.ts,index.ts}`、`frontend/src/plan/{types.ts,normalize.ts,state.ts,index.ts}`、`frontend/src/memory/summarize.ts`、`frontend/src/components/plan/{PlanToday.vue,PlanPage.vue}`、`frontend/src/components/materials/MaterialsPage.vue`、`frontend/src/components/settings/{AiSettings.vue,SettingsDialog.vue}`。
+- **测试**：`frontend/tests/unit/{plan-ai,plan-normalize,plan-surfaces,presets,materials-rerank,materials-surfaces}.test.mjs`、新增 `frontend/tests/unit/settings-labels.test.mjs`、同步 `frontend/tests/sim/presets-ui.spec.ts`。
+- **文档**：`USAGE.md`、`README.md`、`docs/STRUCTURE.md`、`docs/HANDOFF.md`、`docs/plan-study-dashboard-and-ocr.md`（历史设计文档加后续变更注记）、`docs/plan-ai-effort-and-discover-preset.md`。
+- **后端**：`backend/` 零改动，`library.sqlite3` schema 与 `user_version = 1` 不变。
+
+### 存储字段变更
+
+- `localStorage['kaizhi.plan.ui.v1']`：新增 `aiEffort: string | null`（经 `normalizePlanUiPrefs` 白名单校验，缺省 `null`）。
+- `plan.v1.p.<id>`（SQLite `settings` 表 JSON）：`ai` 对象新增 `effort: string`（经 `normalizeAiResult` 清洗，旧数据读作 `''`；`serializePlan` 天然保留）。
+
+### 已知行为与兼容说明
+
+1. **后端 600 秒兜底**：去掉前端 60 秒时限后，单次学习规划最长仍受 `backend/runtime/harness.py` 的 600 秒共享超时保护；超时后前端收到「DeepSeek Harness 超时或连接已中断」并静默回退本地建议。
+2. **资料检索重排缓存键**：`materials/state.ts` 的 `rerankKey()` 仅含查询与候选 id，不含模型或思考强度；同一会话内切换第 4 行预设后，相同查询可能命中内存旧排序（最多 20 条，重启即清），本次不改。
+3. **老用户升级当天行为**：1.4.0 及更早生成的 `plan.ai` 无 `effort`（读作 `''`），若用户在输入栏选过非默认强度，升级后当天首次点「重新生成」会重算一次（仅限当天一次）；资料检索改用第 4 行预设后不再自动降级为小模型，若第 4 行沿用高强度/大模型可能比旧版更慢、消耗更多额度，推荐在「记忆管理与AI辅助资料排序」选择低档。
+
+### 实测验证结果
+
+- **前端单测**：`npm.cmd --prefix frontend test` → **768/768** 通过（基线 751，替换 1 项、更新 2 处断言、新增 17 项）。
+- **前端构建**：`npm.cmd --prefix frontend run build`（`prepare-assets` + `vue-tsc --noEmit` + Vite）通过。
+- **后端单测**：`.\.venv\Scripts\python.exe -m unittest discover -s backend/tests -t . -v` → **Ran 140 tests, OK (skipped=2)**；`git diff --stat main -- backend/` 为空。
+- **组件模拟测试（`tests/sim/`）**：未运行（不在 `npm test` 且不联网安装临时依赖；已同步更新 `frontend/tests/sim/presets-ui.spec.ts` 中的标签与提示断言）。

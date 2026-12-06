@@ -373,6 +373,8 @@ export type PlanIndexEntry = { id: string; title: string; examDate: string; stat
 export type PlanIndex = { version: 1; updatedAt: number; activeId: string; list: PlanIndexEntry[] }
 ```
 
+> 后续变更：已去掉前端 60 秒时限并改用 planAvailability，见 docs/plan-ai-effort-and-discover-preset.md。
+
 ### 2.3 看板快照（只读视图模型，不落库）
 
 ```ts
@@ -1073,6 +1075,8 @@ stateDiagram-v2
   idle --> unavailable: 未配置模型
 ```
 
+> 后续变更：已去掉前端 60 秒时限并改用 planAvailability，见 docs/plan-ai-effort-and-discover-preset.md。
+
 快照刷新（`refreshSnapshot(reason)`）：
 
 - **触发**：
@@ -1109,6 +1113,8 @@ const text = await complete({
 
 - `ai/usage.ts`：`UsageKind` 加 `'plan'`，`USAGE_KINDS` 加 `plan: '学习规划'`。`complete()` 内部已经 `recordUsage({ kind: options.kind, … })`，不需要另写记录代码。
 - `available()`：复用 `ai/materials.ts` 中 `rerankAvailability(settings)` 的判断方式（有可用 provider 与 model 即可，不要求识图），未配置 → `ai.status = 'unavailable'`，按钮旁显示「在设置中配置 AI 模型后可用」。
+
+> 后续变更：已去掉前端 60 秒时限并改用 planAvailability，见 docs/plan-ai-effort-and-discover-preset.md。
 
 **`PLAN_SYSTEM`**（固定文本，节选关键约束）：
 
@@ -1787,6 +1793,8 @@ $env:KAIZHI_TEST_OCR='1'; .\.venv\Scripts\python.exe -m unittest backend.tests.t
 | `ocr-search.test.mjs` | `search.mjs` | 不传 `augment` 时结果与改造前完全一致（回归）；传入后扫描页可命中，且 `segments` 下标 ≥ 真实项数量 |
 | `ocr-document-service.test.mjs` | `document-service.mjs` | 4 参数构造行为不变；`read()` 对无文字页现场识别，单会话最多 3 页（第 4 页留在 `noTextPages`）；`search()` 不触发识别；未识别页不进 `TextIndex`，之后 `read()` 能补上；`evidence()` 的 `blockId` 匹配 `/^p\d+-b\d+$/` 且 `ocr: true`；会话 `end()` 中止在途识别 |
 | `ocr-surfaces.test.mjs` | 源码字符串 | `PdfReader.vue` 的 `onPageReady` 对 `ocrSubstituted` 页提前返回（OCR 文字不进 `indexedText`）；`ai-context.mjs` 对 `descriptor.read` 不附加 ocr；`ocr/*.ts` 不含 `fetch(`；`sdk/python.ts` 的 `PROGRESS_ONLY` 含 `'ocr_batch'` |
+
+> 后续变更：已去掉前端 60 秒时限并改用 planAvailability，见 docs/plan-ai-effort-and-discover-preset.md。
 
 需要重跑并确认的既有测试：`sdk-channels`、`materials-surfaces`、`chat-attachments`、`ai-document`、`document-search`、`exam-*`、`settings`、`r14-styles`、`startup-resilience`。
 

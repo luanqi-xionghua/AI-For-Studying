@@ -155,10 +155,10 @@ DeepSeek Harness（Node.js 子进程，harness/）
 | --- | --- |
 | `frontend/src/ai/providers.mjs` | 服务商/协议/模型列表；`READER_SYSTEM` 默认 system 前缀；`harnessRequest()` 组装请求；`streamChat()` 入口。 |
 | `frontend/src/ai/harness.mjs` | 前端 → Python 的 Harness 调用封装（`ai_start`/`ai_cancel`、流式事件）。 |
-| `frontend/src/ai/settings.mjs` | AI 设置与预设：三种（1.1.0 起四种）用途的预设选择、记忆管理预设/强度、归一化、持久化、凭据槽位。 |
+| `frontend/src/ai/settings.mjs` | AI 设置与预设：三种（1.1.0 起四种）用途的预设选择、记忆管理预设/强度、归一化、持久化、凭据槽位、`oneShotSettings` / `OWN_PRESET_KINDS`（一次性调用路由，资料检索走记忆管理那一行）、`resolveEffort` / `planEffortChoice`（学习规划强度）。 |
 | `frontend/src/ai/presets.ts` | 预设的界面显示：标题、说明、模型列表、思考强度名称与回退。 |
 | `frontend/src/ai/connection.mjs` | 「测试连接」「获取模型列表」等连接类请求。 |
-| `frontend/src/ai/complete.ts` | 单次、非流式模型调用（快速解释、翻译、记忆总结等一次性任务范式）；支持传入 `extraInstructions` 附加记忆。 |
+| `frontend/src/ai/complete.ts` | 单次、非流式模型调用（快速解释、翻译、记忆总结等一次性任务范式）；支持传入 `extraInstructions` 附加记忆；`discover` 用记忆管理预设的模型与强度；`effort` 选项供学习规划覆盖强度。 |
 | `frontend/src/ai/workspace.ts` | 阅读助手的工作区状态：多文档/多会话、消息流、发送/停止/重试、分块持久化、上下文裁剪、用量；请求前按当前文档注入学习记忆。 |
 | `frontend/src/ai/document-chat.mjs` | 文档问答工具契约（读取当前 PDF、检索、引用）、`streamDocumentChat`、`boundedHistory`；工具规划与最终回答共用注入内容。 |
 | `frontend/src/ai/translate.ts` | 翻译助手：翻译请求、流式结果、最近译文与独立模型选择；读取当前文档/全局记忆，记忆变化会让译文缓存失效。 |
@@ -271,7 +271,7 @@ DeepSeek Harness（Node.js 子进程，harness/）
 | `reader/ink/InkIcon.vue` | 标记工具图标。 |
 | `reader/ink/InkPalette.vue` | 标记颜色/粗细面板。 |
 | `settings/SettingsDialog.vue` | 设置窗口：外观/阅读/快捷键/AI/更新/文档库六页、保存与备份恢复。 |
-| `settings/AiSettings.vue` | 设置 → AI：预设列表、编辑弹窗、「各处默认预设」四行（含记忆管理与思考强度）。 |
+| `settings/AiSettings.vue` | 设置 → AI：预设列表、编辑弹窗、「各处默认预设」四行：阅读助手与学习规划、翻译、快速解释、记忆管理与AI辅助资料排序（含思考强度）。 |
 | `settings/UpdateCard.vue` | 关于页更新卡片：检查/下载/安装/跳过版本。 |
 | `settings/UpdateSettings.vue` | 更新设置行（自动检查开关）。 |
 | `translate/TranslatePane.vue` | 翻译助手面板：语言、输入、结果、模型按钮、翻译模式。 |
@@ -477,10 +477,10 @@ DeepSeek Harness（Node.js 子进程，harness/）
 | `frontend/src/materials/types.ts` | 前端契约：状态/结果/进度类型、`MATERIALS_LIMITS`、来源与意图标签、`friendlyMaterialError` 错误码映射、`MaterialsClient` 接口。纯类型与纯函数。 |
 | `frontend/src/materials/client.ts` | 六个 `material_*` 命令的 RPC 封装；`sync` 用 `Channel` 只转发 `type==='progress'` 的事件。 |
 | `frontend/src/materials/state.ts` | `createMaterialsState(deps)`：响应式状态、`view`/`displayed`/`banner` 派生值、同步与取消、查询竞态（`epoch`）、AI 重排（中止/缓存/降级）、最近搜索持久化。不 import sdk/设置/模型。 |
-| `frontend/src/materials/index.ts` | 默认实例装配：真实 client、动态 `import('../ai/materials')` 与 `complete`、`loadAiSettings()`、`localStorage`。 |
+| `frontend/src/materials/index.ts` | 默认实例装配：真实 client、动态 `import('../ai/materials')` 与 `complete`、`memorySettings(loadAiSettings())`（可用性与按思考强度分档的超时）、`localStorage`。 |
 | `frontend/src/components/materials/MaterialsPage.vue` | 资料检索整页：页头状态与同步按钮、⋯ 菜单（清空/重新同步/来源说明）、横幅、搜索框、九种视图状态、文档库组与网络资料组、AI 排序开关。 |
 | `frontend/src/components/materials/MaterialResultRow.vue` | 单行结果：格式标签、标题按钮、你已有、元信息、AI 理由、主链接与镜像、复制、在文档库打开。 |
-| `frontend/src/ai/materials.ts` | 资料检索的 AI 层：`REWRITE_SYSTEM` + `parseRewrite` + `rewriteQuery`（把口语改写成「规范课程名 + 资料类型」，失败抛错由调用方回落到原查询）、`RERANK_SYSTEM`、候选序列化、消息构造、解析校验、`applyRerank`、`rerankMaterials`（超时/超长中止）、`rerankAvailability`。 |
+| `frontend/src/ai/materials.ts` | 资料检索的 AI 层：`REWRITE_SYSTEM` + `parseRewrite` + `rewriteQuery`（把口语改写成「规范课程名 + 资料类型」，失败抛错由调用方回落到原查询）、`RERANK_SYSTEM`、候选序列化、消息构造、解析校验、`applyRerank`、`rerankMaterials`（超时/超长中止）、`DISCOVER_TIMEOUTS` / `discoverTimeouts`；`rerankAvailability` 改为接收 `memorySettings` 结果。 |
 ## 5. harness/（Node 模型运行时）
 
 | 文件 | 作用 |
@@ -611,7 +611,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-windows.ps1 -T
 
 - **学习规划前端**：
   - `frontend/src/plan/`：`types.ts`、`normalize.ts`、`rules.ts`、`aggregate.ts`、`prompts.ts`、`storage.ts`、`state.ts`、`index.ts`（接入 `storage-gate`，对 `exam.v1.*` / `memory.v1.*` 只读、不订阅 `onLearningEvent`）。
-  - `frontend/src/ai/plan.ts`：AI 规划（`complete({ kind: 'plan' })`、严格 JSON 校验、书目 D1…Dn 脱敏、60s 超时与静默回退）。
+  - `frontend/src/ai/plan.ts`：AI 规划（`complete({ kind: 'plan' })`、严格 JSON 校验、书目 D1…Dn 脱敏、不设前端时限（「停止生成」可取消，Harness 600s 兜底）、可选思考强度、静默回退；`planAvailability`）。
   - `frontend/src/components/plan/`：`PlanPage.vue`、`PlanSidebar.vue`、`PlanEditor.vue`、`PlanOverview.vue`、`PlanToday.vue`、`PlanTasks.vue`、`PlanWeakCard.vue`、`PlanEmpty.vue`。
   - 接线：`App.vue`（侧栏首位「学习规划」、`Ctrl+Shift+P`、`openDocumentAt` / `pendingJump`、`runPlanAction`）、`ExamPage.vue` / `MaterialsPage.vue` / `ChatModePage.vue`（一次性跳转 props）、`settings/model.ts`（`plan` 快捷键冲突安全迁移）、`ai/usage.ts`（`'plan'`）。
   - 存储键：SQLite `settings` 表 `plan.v1.index`、`plan.v1.p.<planId>`（单值 ≤ 64 KiB 裁剪，随备份走）；`localStorage['kaizhi.plan.ui.v1']`。
