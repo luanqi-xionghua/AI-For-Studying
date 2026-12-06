@@ -38,8 +38,9 @@ export const PLAN_LIMITS = Object.freeze({
   aiMilestones: 8,
   aiReason: 120,
   aiSummary: 300,
+  /** 只统计正文（不含推理内容）；超出即中止，防失控输出。学习规划不设前端时限，单次请求的最终兜底是 Harness 的 600 秒。 */
   aiOutputChars: 6000,
-  aiTimeoutMs: 60_000,
+  /** 同一思考强度两次请求的最小间隔；换了强度不受限。 */
   aiCooldownMs: 60_000,
   valueBytes: 64 * 1024,
   indexBytes: 16 * 1024,

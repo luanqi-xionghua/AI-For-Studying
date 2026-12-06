@@ -149,19 +149,44 @@ test('validatePlanAi returns null when fewer than 3 valid actions remain', () =>
   assert.equal(validatePlanAi(bad, { input, model: 'm', inputHash: 'h', at: 1 }), null)
 })
 
-test('createPlanAi: 60s timeout (fake timer) aborts and fails cleanly', async () => {
-  let scheduledFn = null
-  let scheduledMs = 0
-  let aborted = false
+test('createPlanAi: 不设前端时限——不排计时器，慢响应也能完整跑完', async () => {
+  const realSetTimeout = globalThis.setTimeout
+  let timerCount = 0
+  globalThis.setTimeout = (...args) => {
+    timerCount++
+    return realSetTimeout(...args)
+  }
+  let release
+  try {
+    const ai = createPlanAi({
+      settings: () => ({ presets: [{ id: 'p1' }], model: 'mock-model' }),
+      setTimer() { throw new Error('must not schedule timer') },
+      async complete() {
+        return new Promise(resolve => { release = resolve })
+      },
+    })
+
+    const controller = new AbortController()
+    const pending = ai.generate(sampleInput(), controller.signal)
+    for (let i = 0; i < 5; i++) await Promise.resolve()
+    assert.equal(timerCount, 0)
+    release('```json\n' + JSON.stringify(validPayload()) + '\n```')
+    const result = await pending
+    assert.equal(result.actions.length, 4)
+  } finally {
+    globalThis.setTimeout = realSetTimeout
+  }
+})
+
+test('createPlanAi: 停止生成 / 切页——外部 signal 取消会中止内层请求', async () => {
+  let received = null
   const ai = createPlanAi({
     settings: () => ({ presets: [{ id: 'p1' }], model: 'mock-model' }),
-    setTimer(fn, ms) { scheduledFn = fn; scheduledMs = ms; return 1 },
-    clearTimer() {},
-    async complete({ signal }) {
+    async complete(options) {
+      received = options
       return new Promise((_resolve, reject) => {
-        signal.addEventListener('abort', () => {
-          aborted = true
-          reject(new Error('aborted'))
+        options.signal.addEventListener('abort', () => {
+          reject(new Error('inner aborted'))
         }, { once: true })
       })
     },
@@ -169,10 +194,25 @@ test('createPlanAi: 60s timeout (fake timer) aborts and fails cleanly', async ()
 
   const controller = new AbortController()
   const pending = ai.generate(sampleInput(), controller.signal)
-  assert.equal(scheduledMs, 60_000)
-  scheduledFn()
-  await assert.rejects(() => pending, /响应超时/)
-  assert.equal(aborted, true)
+  assert.ok(received)
+  assert.equal(received.signal.aborted, false)
+  controller.abort()
+  await assert.rejects(() => pending)
+  assert.equal(received.signal.aborted, true)
+
+  // 已取消的 signal 应直接抛 AbortError，不调用 complete
+  let called = false
+  const ai2 = createPlanAi({
+    settings: () => ({ presets: [{ id: 'p1' }], model: 'mock-model' }),
+    async complete() { called = true; return '' },
+  })
+  const aborted = new AbortController()
+  aborted.abort()
+  await assert.rejects(
+    () => ai2.generate(sampleInput(), aborted.signal),
+    err => err instanceof Error && err.name === 'AbortError',
+  )
+  assert.equal(called, false)
 })
 
 test('createPlanAi: onDelta exceeding 6000 chars aborts and fails cleanly', async () => {

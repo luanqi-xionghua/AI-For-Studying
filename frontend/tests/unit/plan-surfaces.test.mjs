@@ -95,3 +95,14 @@ test('plan surfaces: 一键直达阅读、模拟测试、对话与资料检索�
   assert.ok(promptBody.includes('updateDraft(props.initialPrompt)'), '对话页必须预填草稿')
   assert.ok(!promptBody.includes('send('), '对话页只能预填，不能自动发送')
 })
+
+test('plan surfaces: 学习规划 AI 不设前端时限', async () => {
+  const aiPlan = source('ai/plan.ts')
+  for (const forbidden of ['setTimeout', 'setTimer', 'aiTimeoutMs', '响应超时', "from './materials"]) {
+    assert.ok(!aiPlan.includes(forbidden), `ai/plan.ts 不应包含 ${forbidden}`)
+  }
+  const { PLAN_LIMITS } = await import('../../src/plan/types.ts')
+  assert.equal('aiTimeoutMs' in PLAN_LIMITS, false)
+  assert.equal(PLAN_LIMITS.aiOutputChars, 6000)
+  assert.equal(PLAN_LIMITS.aiCooldownMs, 60_000)
+})

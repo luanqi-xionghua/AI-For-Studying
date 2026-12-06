@@ -2,7 +2,7 @@
  * AI 学习规划调用、严格 JSON 解析与白名单校验。
  *
  * 依赖全部通过 createPlanAi(deps) 注入，不顶层 import sdk / settings / complete，
- * 可在 Node 单测里直接注入假 complete 与假计时器验证。
+ * 可在 Node 单测里直接注入假 complete 验证；本模块不排任何计时器。
  */
 
 import type {
@@ -233,16 +233,10 @@ export type PlanAiDeps = {
   }) => Promise<string>
   settings: () => any
   now?: () => number
-  timeoutMs?: number
-  setTimer?: (fn: () => void, ms: number) => unknown
-  clearTimer?: (handle: unknown) => void
 }
 
 export function createPlanAi(deps: PlanAiDeps) {
   const now = deps.now || (() => Date.now())
-  const timeoutMs = deps.timeoutMs ?? PLAN_LIMITS.aiTimeoutMs
-  const setTimer = deps.setTimer || ((fn, ms) => setTimeout(fn, ms))
-  const clearTimer = deps.clearTimer || (h => clearTimeout(h as ReturnType<typeof setTimeout>))
 
   function available(): { ok: boolean; reason: string } {
     const check = planAvailability(deps.settings())
@@ -266,24 +260,16 @@ export function createPlanAi(deps: PlanAiDeps) {
     const modelName = String(currentSettings?.model || '')
     const hash = planInputHash(input)
 
+    // 不设前端时限：高思考强度可能要几分钟。「停止生成」、切走页面、换计划都经 signal 取消；
+    // 单次请求的最终兜底是 backend/runtime/harness.py 的 600 秒。inner 只用于输出超长时中止。
     const inner = new AbortController()
-    let timedOut = false
     let tooLong = false
-    let timer: unknown = null
 
     const onExternalAbort = () => inner.abort()
     signal.addEventListener('abort', onExternalAbort, { once: true })
 
     try {
-      const timeoutPromise = new Promise<never>((_resolve, reject) => {
-        timer = setTimer(() => {
-          timedOut = true
-          inner.abort()
-          reject(new Error('响应超时'))
-        }, timeoutMs)
-      })
-
-      const callPromise = deps.complete({
+      const rawText = await deps.complete({
         kind: 'plan',
         systemPrefix: PLAN_SYSTEM,
         messages: [{ role: 'user', content: buildPlanPrompt(input) }],
@@ -295,8 +281,6 @@ export function createPlanAi(deps: PlanAiDeps) {
           }
         },
       })
-
-      const rawText = await Promise.race([callPromise, timeoutPromise])
       if (tooLong || rawText.length > PLAN_LIMITS.aiOutputChars) {
         throw new Error('模型输出过长')
       }
@@ -312,11 +296,9 @@ export function createPlanAi(deps: PlanAiDeps) {
       return validated
     } catch (error) {
       if (signal.aborted) throw error
-      if (timedOut) throw new Error('响应超时')
       if (tooLong) throw new Error('模型输出过长')
       throw error instanceof Error ? error : new Error(String(error))
     } finally {
-      if (timer !== null) clearTimer(timer)
       signal.removeEventListener('abort', onExternalAbort)
     }
   }
