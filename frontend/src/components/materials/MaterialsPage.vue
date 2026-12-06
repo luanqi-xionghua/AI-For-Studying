@@ -101,7 +101,7 @@ const rerankLine = computed(() => {
     case 'off': return '按本地相关度排序（AI 辅助已关闭）。'
     case 'unavailable':
       return state.rerank.unavailableReason === 'no-model'
-        ? '按本地相关度排序。阅读助手用的预设还没有选模型。'
+        ? '按本地相关度排序。「记忆管理与AI辅助资料排序」用的预设还没有选模型。'
         : '按本地相关度排序。配置 AI 预设后，可让模型挑选并说明理由。'
     default: return ''
   }
@@ -363,7 +363,7 @@ function onToggleAi(event: Event) {
               <label class="materials-toggle">
                 <input type="checkbox" role="switch" :checked="state.prefs.aiRerank"
                        @change="onToggleAi">
-                <span data-tip="让模型先把查询改写成规范的课程名，再在结果里挑选并说明理由">AI 辅助</span>
+                <span data-tip="让模型先把查询改写成规范的课程名，再在结果里挑选并说明理由（用 设置 → AI 里「记忆管理与AI辅助资料排序」的预设与思考强度）">AI 辅助</span>
               </label>
             </div>
           </header>

@@ -65,3 +65,26 @@ test('materials surfaces: 新组件没有 :global(x) .y 写法', () => {
     assert.ok(!/:global\([^)]*\)\s*\./.test(text), `${file} 使用了 :global(x) .y`)
   }
 })
+
+test('materials surfaces: 资料检索 AI 辅助走记忆管理预设', () => {
+  const index = source('materials/index.ts')
+  assert.ok(index.includes('rerankAvailability(discoverSettings())'))
+  assert.ok(index.includes('memorySettings(loadAiSettings())'))
+  assert.ok(index.includes('discoverTimeouts('))
+  assert.ok(index.includes('timeoutMs: timeouts().rewrite'))
+  assert.ok(index.includes('timeoutMs: timeouts().rerank'))
+
+  const aiMaterials = source('ai/materials.ts')
+  assert.ok(!aiMaterials.includes('fast: true'))
+  for (const forbidden of ["from '../ai/settings", "from './settings", "from './complete"]) {
+    assert.ok(!aiMaterials.includes(forbidden), `ai/materials.ts 不应 import ${forbidden}`)
+  }
+
+  const complete = source('ai/complete.ts')
+  assert.ok(complete.includes('oneShotSettings('))
+  assert.ok(complete.includes('OWN_PRESET_KINDS'))
+
+  const page = source('components/materials/MaterialsPage.vue')
+  assert.ok(page.includes('「记忆管理与AI辅助资料排序」用的预设还没有选模型'))
+  assert.ok(!page.includes('阅读助手用的预设还没有选模型'))
+})

@@ -9,6 +9,7 @@ const storageKey = 'paperdesk.ai.settings.v1';
  * 模型预设：一个预设 = 服务商 + 接口地址 + 协议 + 模型 + 思考强度 + Fast（加一个可选的名字）。
  * 阅读助手、翻译、快速解释各从预设里选一个：assistantPreset / translationPreset / explainPreset。
  * 记忆管理也从预设里选一个（memoryPreset），并且单独记一个思考强度（memoryEffort）。
+ * 资料检索的 AI 辅助沿用记忆管理那一行的预设与思考强度。
  * API Key 不放在预设里：相同服务商与地址共用；由 Python 管理，不向界面读回明文。
  *
  * 顶层的 provider / baseUrl / protocol / model / effort / fast 始终等于阅读助手正在用的那个预设，
@@ -200,4 +201,19 @@ export function memorySettings(main = loadAiSettings()) {
   if (!preset) return { ...settings, provider: '', baseUrl: '', protocol: 'chat', model: '', effort: '', fast: false, preset: null };
   const effort = settings.memoryEffort && memoryEffortOptions(preset).includes(settings.memoryEffort) ? settings.memoryEffort : '';
   return { ...settings, ...presetConnection(preset), effort, fast: false, preset };
+}
+
+/** complete() 里自带模型预设的一次性任务：翻译、快速解释各用自己的预设；资料检索（discover）用「记忆管理与AI辅助资料排序」那一行。 */
+export const OWN_PRESET_KINDS = Object.freeze(['translate', 'explain', 'discover']);
+
+/**
+ * 一次性调用（complete）用哪份连接设置。
+ * translate → translationSettings；explain → explainSettings；discover → memorySettings（模型与思考强度照用，不换小模型）；
+ * 其余（plan / btw / compress …）沿用阅读助手的预设，即归一化后的顶层字段。
+ */
+export function oneShotSettings(kind, main = loadAiSettings(), translation) {
+  if (kind === 'translate') return translation ?? translationSettings(main);
+  if (kind === 'explain') return explainSettings(main);
+  if (kind === 'discover') return memorySettings(main);
+  return main?.presets ? main : normalizeAiSettings(main);
 }

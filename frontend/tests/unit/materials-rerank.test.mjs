@@ -1,8 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  RERANK_SYSTEM, REWRITE_SYSTEM, applyRerank, buildRerankMessages, parseRerank,
-  parseRewrite, rerankAvailability, rerankMaterials, rewriteQuery, serializeCandidates,
+  DISCOVER_TIMEOUTS, RERANK_SYSTEM, REWRITE_SYSTEM, applyRerank, buildRerankMessages,
+  discoverTimeouts, parseRerank, parseRewrite, rerankAvailability, rerankMaterials,
+  rewriteQuery, serializeCandidates,
 } from '../../src/ai/materials.ts'
 
 function hit(id, extra = {}) {
@@ -114,7 +115,8 @@ test('rerank: 调用参数符合约定', async () => {
     },
   })
   assert.equal(captured.kind, 'discover')
-  assert.equal(captured.fast, true)
+  assert.equal('fast' in captured, false)
+  assert.equal('effort' in captured, false)
   assert.equal(captured.systemPrefix, RERANK_SYSTEM)
   assert.equal(captured.messages.length, 1)
   assert.deepEqual(outcome.order, ['b', 'a'])
@@ -125,6 +127,32 @@ test('rerank: 可用性判断', () => {
   assert.deepEqual(rerankAvailability({ presets: [] }), { ok: false, reason: 'no-preset' })
   assert.deepEqual(rerankAvailability({ presets: [{}], model: '' }), { ok: false, reason: 'no-model' })
   assert.deepEqual(rerankAvailability({ presets: [{}], model: 'deepseek-flash' }), { ok: true, reason: '' })
+})
+
+test('rerank: 可用性按 memorySettings 的结果判断', () => {
+  assert.deepEqual(rerankAvailability({ presets: [{}], model: 'm', preset: null }), { ok: false, reason: 'no-preset' })
+  assert.deepEqual(rerankAvailability({ presets: [{}], model: '', preset: { id: 'p' } }), { ok: false, reason: 'no-model' })
+  assert.deepEqual(rerankAvailability({ presets: [{}], model: 'm', preset: { id: 'p' } }), { ok: true, reason: '' })
+})
+
+test('discoverTimeouts：按思考强度分档，改写封顶 20 秒', () => {
+  for (const effort of ['none', 'minimal', 'low']) {
+    assert.deepEqual(discoverTimeouts(effort), DISCOVER_TIMEOUTS.light)
+  }
+  for (const effort of ['medium', '', 'turbo']) {
+    assert.deepEqual(discoverTimeouts(effort), DISCOVER_TIMEOUTS.medium)
+  }
+  for (const effort of ['high', 'xhigh', 'max', 'ultra']) {
+    assert.deepEqual(discoverTimeouts(effort), DISCOVER_TIMEOUTS.heavy)
+  }
+  assert.ok(DISCOVER_TIMEOUTS.light.rewrite <= DISCOVER_TIMEOUTS.medium.rewrite)
+  assert.ok(DISCOVER_TIMEOUTS.medium.rewrite <= DISCOVER_TIMEOUTS.heavy.rewrite)
+  assert.ok(DISCOVER_TIMEOUTS.light.rerank <= DISCOVER_TIMEOUTS.medium.rerank)
+  assert.ok(DISCOVER_TIMEOUTS.medium.rerank <= DISCOVER_TIMEOUTS.heavy.rerank)
+  for (const tier of [DISCOVER_TIMEOUTS.light, DISCOVER_TIMEOUTS.medium, DISCOVER_TIMEOUTS.heavy]) {
+    assert.ok(tier.rewrite <= 20_000)
+  }
+  assert.equal(DISCOVER_TIMEOUTS.heavy.rerank, 90_000)
 })
 
 test('rewrite: 解析去掉代码块、前缀、引号和句号', () => {
@@ -144,7 +172,7 @@ test('rewrite: 超长结果被截断', () => {
   assert.equal(parseRewrite('计'.repeat(200)).length, 60)
 })
 
-test('rewrite: 调用参数用阅读助手预设的小模型', async () => {
+test('rewrite: 调用参数不带 fast / effort，由 complete 按记忆管理预设决定', async () => {
   let captured
   const controller = new AbortController()
   const text = await rewriteQuery({ query: '计网 期末' }, {
@@ -153,7 +181,8 @@ test('rewrite: 调用参数用阅读助手预设的小模型', async () => {
   })
   assert.equal(text, '计算机网络 期末试卷')
   assert.equal(captured.kind, 'discover')
-  assert.equal(captured.fast, true)
+  assert.equal('fast' in captured, false)
+  assert.equal('effort' in captured, false)
   assert.equal(captured.systemPrefix, REWRITE_SYSTEM)
   assert.equal(captured.messages.length, 1)
   assert.equal(captured.messages[0].role, 'user')

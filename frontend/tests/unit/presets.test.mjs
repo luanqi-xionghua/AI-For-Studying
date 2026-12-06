@@ -1,6 +1,6 @@
 import { test, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { loadAiSettings, normalizeAiSettings, saveAiSettings, saveModelChoice, saveTranslationChoice, saveTaskPreset, translationSettings, explainSettings, presetFor, credentialSlot, hasPresets, MAX_PRESETS, PRESETS_VERSION, memorySettings } from '../../src/ai/settings.mjs'
+import { loadAiSettings, normalizeAiSettings, saveAiSettings, saveModelChoice, saveTranslationChoice, saveTaskPreset, translationSettings, explainSettings, presetFor, credentialSlot, hasPresets, MAX_PRESETS, PRESETS_VERSION, memorySettings, oneShotSettings, OWN_PRESET_KINDS } from '../../src/ai/settings.mjs'
 import { normalizeDocumentLimits } from '../../src/shared/document-limits.mjs'
 import { normalizeRequestLimits } from '../../src/shared/request-queue.mjs'
 import { presetTitle, presetDetail } from '../../src/ai/presets.ts'
@@ -219,4 +219,55 @@ test('budgets: a local reset abandoned before saving leaves storage untouched', 
   const reopened = loadAiSettings()
   assert.deepEqual(pickDocument(reopened.documentLimits), OLD_DOCUMENT)
   assert.deepEqual(reopened.requestLimits, { concurrent: 1, queued: 2 })
+})
+
+test("oneShotSettings('discover') 用记忆管理那一行的预设、模型和强度", () => {
+  write({
+    presetsVersion: PRESETS_VERSION,
+    presets: [
+      mine('p-ds', 'deepseek', 'deepseek-flash', { effort: 'high' }),
+      mine('p-oai', 'openai', 'gpt-5.4-mini', { effort: 'high' }),
+    ],
+    assistantPreset: 'p-ds',
+    translationPreset: 'p-ds',
+    explainPreset: 'p-ds',
+    memoryPreset: 'p-oai',
+    memoryEffort: 'medium',
+  })
+  const main = loadAiSettings()
+  const discover = oneShotSettings('discover', main)
+  assert.equal(discover.provider, 'openai')
+  assert.equal(discover.model, 'gpt-5.4-mini')
+  assert.equal(discover.effort, 'medium')
+  assert.equal(discover.fast, false)
+  assert.equal(discover.preset.id, main.memoryPreset)
+  assert.notEqual(discover.model, main.model)
+})
+
+test('oneShotSettings 其余用途的路由', () => {
+  const main = normalizeAiSettings({
+    presetsVersion: PRESETS_VERSION,
+    presets: [
+      mine('p-a', 'deepseek', 'deepseek-flash', { effort: 'high' }),
+      mine('p-e', 'kimi', 'kimi-latest'),
+      mine('p-m', 'openai', 'gpt-5.4-mini'),
+    ],
+    assistantPreset: 'p-a',
+    translationPreset: 'p-a',
+    explainPreset: 'p-e',
+    memoryPreset: 'p-m',
+    memoryEffort: 'low',
+  })
+  assert.equal(oneShotSettings('plan', main).model, 'deepseek-flash')
+  assert.equal(oneShotSettings('btw', main).model, 'deepseek-flash')
+  assert.equal(oneShotSettings('explain', main).model, 'kimi-latest')
+  const customTranslation = { provider: 'openai', model: 'custom-tr', effort: 'low', preset: { id: 'custom' } }
+  assert.equal(oneShotSettings('translate', main, customTranslation), customTranslation)
+  const empty = normalizeAiSettings({ presets: [] })
+  assert.equal(oneShotSettings('discover', empty).preset, null)
+})
+
+test('OWN_PRESET_KINDS 只含 translate / explain / discover', () => {
+  assert.deepEqual(OWN_PRESET_KINDS, ['translate', 'explain', 'discover'])
+  assert.equal(Object.isFrozen(OWN_PRESET_KINDS), true)
 })

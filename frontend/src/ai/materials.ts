@@ -3,6 +3,7 @@
  *
  * 这个模块不 import settings / complete / sdk：complete 由调用方注入，
  * 所以能在 Node 单测里直接跑。
+ * 模型、思考强度由调用方注入的 complete 按「记忆管理与AI辅助资料排序」预设决定，这里不传 fast、不传 effort。
  */
 
 import { INTENT_LABELS, MATERIALS_LIMITS, SOURCE_LABELS } from '../materials/types.ts'
@@ -28,9 +29,10 @@ export const RERANK_SYSTEM = [
   'order 必须包含全部候选，每个编号只出现一次。',
 ].join('\n')
 
+/** 资料检索能不能用模型。传入 memorySettings(loadAiSettings()) 的结果：preset 为 null 视为没有预设。 */
 export function rerankAvailability(settings: any): { ok: boolean; reason: '' | 'no-preset' | 'no-model' } {
   const presets = Array.isArray(settings?.presets) ? settings.presets : []
-  if (!presets.length) return { ok: false, reason: 'no-preset' }
+  if (!presets.length || settings?.preset === null) return { ok: false, reason: 'no-preset' }
   if (!String(settings?.model || '')) return { ok: false, reason: 'no-model' }
   return { ok: true, reason: '' }
 }
@@ -112,9 +114,25 @@ export function applyRerank<T extends { id: string }>(items: T[], order: string[
   return [...head, ...items.filter(item => !seen.has(item.id))]
 }
 
+/** 资料检索 AI 辅助按思考强度分档的超时（毫秒）。改写会挡住搜索，封顶较短；重排在结果出来后进行，可以等久一些。 */
+export const DISCOVER_TIMEOUTS = Object.freeze({
+  light: Object.freeze({ rewrite: 12_000, rerank: 30_000 }),
+  medium: Object.freeze({ rewrite: 15_000, rerank: 60_000 }),
+  heavy: Object.freeze({ rewrite: 20_000, rerank: 90_000 }),
+})
+const LIGHT_EFFORTS = ['none', 'minimal', 'low']
+const HEAVY_EFFORTS = ['high', 'xhigh', 'max', 'ultra']
+/** effort 应先由调用方把 ''（模型默认）换算成模型的 defaultEffort；仍为空或未知时按中档。 */
+export function discoverTimeouts(effort: string): { rewrite: number; rerank: number } {
+  if (LIGHT_EFFORTS.includes(effort)) return DISCOVER_TIMEOUTS.light
+  if (HEAVY_EFFORTS.includes(effort)) return DISCOVER_TIMEOUTS.heavy
+  return DISCOVER_TIMEOUTS.medium
+}
+
 export type RerankDeps = {
   signal: AbortSignal
   complete: (options: any) => Promise<string>
+  /** 默认装配按 discoverTimeouts 传入；不传时用 MATERIALS_LIMITS 兜底。 */
   timeoutMs?: number
 }
 
@@ -157,7 +175,6 @@ export async function rewriteQuery(
   try {
     const pending = deps.complete({
       kind: 'discover',
-      fast: true,
       systemPrefix: REWRITE_SYSTEM,
       messages: [{ role: 'user', content: input.query }],
       signal: controller.signal,
@@ -194,7 +211,6 @@ export async function rerankMaterials(input: RerankInput, deps: RerankDeps): Pro
   try {
     const pending = deps.complete({
       kind: 'discover',
-      fast: true,
       systemPrefix: RERANK_SYSTEM,
       messages: buildRerankMessages(input),
       signal: controller.signal,

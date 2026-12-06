@@ -53,12 +53,12 @@ export const MATERIALS_LIMITS = Object.freeze({
   recent: 8,
   results: 30,
   rerankCandidates: 12,
-  rerankTimeoutMs: 15_000,
+  rerankTimeoutMs: 15_000, // 调用方未传 timeoutMs 时的兜底
   rerankOutputChars: 2000,
   reasonChars: 40,
   rerankCache: 20,
   rewriteChars: 60,
-  rewriteTimeoutMs: 8000,
+  rewriteTimeoutMs: 8000, // 调用方未传 timeoutMs 时的兜底
 })
 
 export const INTENT_LABELS: Record<IntentKey, string> = {
