@@ -14,7 +14,14 @@ import {
   sliceCodePoints, stripUrlsAndAngles, validateSuggestion,
 } from '../plan/normalize.ts'
 import { PLAN_SYSTEM, buildPlanPrompt, planInputHash } from '../plan/prompts.ts'
-import { rerankAvailability } from './materials.ts'
+
+/** 学习规划能不能调用模型：只看阅读助手的预设（顶层 model），与资料检索的判定（rerankAvailability，看记忆管理那一行）互不影响。 */
+export function planAvailability(settings: any): { ok: boolean; reason: '' | 'no-preset' | 'no-model' } {
+  const presets = Array.isArray(settings?.presets) ? settings.presets : []
+  if (!presets.length) return { ok: false, reason: 'no-preset' }
+  if (!String(settings?.model || '')) return { ok: false, reason: 'no-model' }
+  return { ok: true, reason: '' }
+}
 
 const DAY_MS = 86_400_000
 const URL_EXTRA_RE = /www\.\S+/gi
@@ -238,7 +245,7 @@ export function createPlanAi(deps: PlanAiDeps) {
   const clearTimer = deps.clearTimer || (h => clearTimeout(h as ReturnType<typeof setTimeout>))
 
   function available(): { ok: boolean; reason: string } {
-    const check = rerankAvailability(deps.settings())
+    const check = planAvailability(deps.settings())
     if (check.ok) return { ok: true, reason: '' }
     if (check.reason === 'no-model') {
       return { ok: false, reason: '阅读助手用的预设还没有选模型，请在设置 → AI 中选择模型' }

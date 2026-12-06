@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createPlanAi, parsePlanJson, validatePlanAi } from '../../src/ai/plan.ts'
+import { createPlanAi, parsePlanJson, planAvailability, validatePlanAi } from '../../src/ai/plan.ts'
 import { PLAN_SYSTEM, buildPlanPrompt, planInputHash } from '../../src/plan/prompts.ts'
 import { createPlanStore } from '../../src/plan/storage.ts'
 import { createPlanState } from '../../src/plan/state.ts'
@@ -291,4 +291,11 @@ test('planState.generateAi: reuses same-day inputHash, enforces 60s cooldown, ke
   assert.equal(planState.state.plan.milestones[0].source, 'ai')
   const added2 = await planState.adoptAiMilestones()
   assert.equal(added2, 0)
+})
+
+test('planAvailability 与 rerankAvailability 各看各的预设', () => {
+  const onlyAssistant = { presets: [{ id: 'p1' }], model: 'm', preset: null }
+  assert.deepEqual(planAvailability(onlyAssistant), { ok: true, reason: '' })
+  assert.deepEqual(planAvailability({ presets: [], model: 'm' }), { ok: false, reason: 'no-preset' })
+  assert.deepEqual(planAvailability({ presets: [{ id: 'p1' }], model: '' }), { ok: false, reason: 'no-model' })
 })

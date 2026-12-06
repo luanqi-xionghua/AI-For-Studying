@@ -61,7 +61,7 @@ test('plan surfaces: 图标、快捷键与 AI 用量分类已登记', () => {
   assert.ok(settingsModel.includes("{ action: 'plan', label: '打开学习规划' }"))
   assert.ok(source('ai/usage.ts').includes("plan: '学习规划'"))
   const aiPlan = source('ai/plan.ts')
-  for (const forbidden of ['fetch(', "from '../sdk", "from './complete", "from './settings"]) {
+  for (const forbidden of ['fetch(', "from '../sdk", "from './complete", "from './settings", "from './materials"]) {
     assert.ok(!aiPlan.includes(forbidden), `ai/plan.ts 不应包含 ${forbidden}`)
   }
 })
