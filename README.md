@@ -1,112 +1,146 @@
-# 阅迁星穹
-# 乱崎凶华--AI For Studying
-阅迁星穹是一款 Windows 桌面 AI 阅读器：把 PDF、Markdown 和 Word 文档放进本地文档库，边读边问「阅读助手」、随手交给「翻译助手」翻译。界面是 Vue 3，外壳是 PySide6 / Qt WebEngine，文件、书库和凭据由本机 Python 服务管理，模型请求经本机 DeepSeek Harness 发给用户自己配置的 API。
+# 阅迁星穹 · AI For Studying
 
-![阅读助手与翻译助手](docs/images/reading-assistants.jpg)
+> 乱崎凶华 —— 面向深度学习与备考场景的 Windows 本地 AI 阅读器与学习工作台。
 
-**下载**：到 [Releases](https://github.com/luanqi-xionghua/AI-For-Studying/releases) 页面下载（**最新版排在最上面**，历史版本在同一页往下翻）。安装包是 `YueqianXingqiong-<版本>-setup.exe`（安装版，推荐）或 `-portable.zip`（免安装版，完整解压后打开；旧版 Release 为单文件 EXE）。支持 Windows 10 / 11 x64，不需要另装 Python、Node 或其他运行环境。使用方法见 [使用手册](USAGE.md)。
+**阅迁星穹** 将 **本地文档库、学习规划、对话模式、学习记忆、资料检索、模拟测试、阅读助手 / 翻译助手与扫描版 PDF 按需 OCR** 整合在同一套轻量桌面工作台中。界面基于 Vue 3，桌面外壳基于 PySide6 / Qt WebEngine，文档库、凭据与本地索引由本机 Python 服务管理，所有模型请求经由本机 DeepSeek Harness 发往你自己配置的 API；原文档、阅读进度、学习记忆与规划数据全部留在本机。
 
-## 核心能力
+**立即下载**：前往 [GitHub Releases](https://github.com/luanqi-xionghua/AI-For-Studying/releases) 下载最新版本（最新版排在最上方，历史版本向下翻阅），提供 `YueqianXingqiong-<版本>-setup.exe`（安装版，推荐）与 `-portable.zip`（免安装便携版），支持 Windows 10 / 11 x64，开箱即用，无需另装 Python 或 Node.js。详细用法见 [使用手册](USAGE.md)。
 
-- **本地文档库**：PDF、Markdown 直接阅读；Word（.doc / .docx）加入时先用本机 Word、WPS 或 LibreOffice 转成 PDF。只记录原文件路径，不复制、不修改原文件。支持收藏、分组、标签、全文搜索（可合并扫描版 OCR 命中页码）、排序与框选批量操作。加入时可开启学习模式：两道自评、学习目标（必填）与可选的偏好说明/补充，作为这批文档的初始学习记忆。
-- **学习规划看板**：按考试日期或阶段目标创建学习计划，绑定多本教材并自动聚合阅读进度、学习记忆薄弱点与模拟测试成绩趋势；离线规则每日生成 3–5 条可执行建议，一键直达阅读跳页、定向模拟测试、带记忆复盘对话或资料检索；配置 AI 预设后可生成个性化学习规划与里程碑（严格 JSON 校验，失败静默回退本地建议），可在按钮旁自选思考强度，生成不限时、可随时停止。
-- **扫描版 PDF 按需识别（OCR）**：利用 Windows 10/11 系统自带的 WinRT OCR 与 QtPdf 离线识别扫描页（零额外大模型体积、原 PDF 只读不改），在阅读器内合成透明文字层以支持选字、复制、划词翻译与 Ctrl+F 书内搜索，并支持全书后台批量识别（可取消与断点续跑）、文档库跨书搜索，以及接入阅读助手、对话模式附件与模拟测试；识图模型用户还可按页选用「高精度识别（AI）」转写公式与手写内容。
-- **阅读**：连续滚动的 PDF 渲染、文档内搜索、目录、书签、钢笔 / 荧光笔 / 下划线标记，最多三份文档并排阅读。
-- **阅读助手**：打开文档时默认开启，按需检索当前文档、引用页内证据回答；可框选图表公式提问，可同时开多个助手窗口。
-- **对话模式**：不打开文档直接和模型聊；可选「不使用记忆 / 全局记忆 / 某本书」，回答会带上学习记忆。模型与思考强度单独保存，不影响阅读助手。
-- **学习记忆与记忆管理**：导入自评、阅读提问、对话与阅读进度会在后台整理成每本书的文档记忆和跨文档的总体画像；「记忆管理」页可以查看、编辑、删除单条、清空或手动重新总结，也可以关掉自动更新。这些记忆会用于对话模式、阅读助手（含文档工具调用）、翻译助手、快速解释和「猜你想问」；所有记忆只保存在本机文档库。
-- **资料检索**：输入课程或关键词，在 OpenISE、SYSU-Exam 与破壁计划的公开资料目录里找试卷、答案、笔记和课件；文档库里已有的书排在最前，网络结果标出「你已有」；配置了 AI 预设时，用「记忆管理与AI辅助资料排序」那一行的预设与思考强度，先由模型把口语改写成规范的课程名与资料类型，再在候选里重新排序并给出理由。目录缓存在本机，离线也能搜；结果只给链接，用系统浏览器打开。
-- **模拟测试**：选一本书出 20 道带来源的自测题（先做一次出卷规划，再分 4 批出题；模型检索完没给出题目时，会用已读到的原文再整理一次）；单选、多选由程序判分，大题在结果页展开参考答案后对照评分要点自评，交卷后看总分、按题型得分、用时与薄弱知识点；某批失败可以在作答页单独重新生成；离开结果页时把自评结果写进学习记忆（只写分数与薄弱点，不写题干答案），也可以导出成 Markdown 加入文档库。
-- **翻译助手与快速解释**：选中文字右键「机翻」或按 Ctrl+T；翻译模式下选中即译；选中后按鼠标中键快速解释。两者都会带上当前文档的学习记忆，让术语与讲法更贴合你的水平。
-- **用户自带 API**：Chat Completions、Responses、Anthropic Messages 三种协议，密钥按服务商与完整端点隔离，可用 Windows DPAPI 加密保存。
-- **四种外观**：液态玻璃、新液态玻璃、暖色极简（新装默认）、铅笔草稿，浅色 / 深色跟随系统。
+![阅迁星穹整体布局](docs/images/overview.png)
 
-## 界面预览
+---
 
-### 加入文档与 Word 转换
+## 目录
 
-拖入或选择文件；Word 显示转换进度，失败时写明原因并建议先手动另存为 PDF。
+- [功能全景与界面预览](#功能全景与界面预览)
+  - [1. 整体布局与本地文档库](#1-整体布局与本地文档库)
+  - [2. 学习规划看板](#2-学习规划看板)
+  - [3. 对话模式与学习记忆](#3-对话模式与学习记忆)
+  - [4. 资料检索](#4-资料检索)
+  - [5. 模拟测试](#5-模拟测试)
+  - [6. 深度阅读、阅读助手、翻译助手与扫描版 OCR](#6-深度阅读阅读助手翻译助手与扫描版-ocr)
+- [核心特性速览](#核心特性速览)
+- [本地启动与打包](#本地启动与打包)
+- [技术架构与项目结构](#技术架构与项目结构)
+- [开发与测试](#开发与测试)
+- [数据、隐私与安全说明](#数据隐私与安全说明)
+- [更新与发布](#更新与发布)
+- [License](#license)
+
+---
+
+## 功能全景与界面预览
+
+### 1. 整体布局与本地文档库
+
+主界面默认采用「暖色极简」视觉风格与缓慢流动的动态数学/机器学习线稿背景（另提供「液态玻璃」「新液态玻璃」「铅笔草稿」共四种外观，浅色 / 深色默认跟随系统，左下角可一键切换）。
+
+- **左侧工作台导航**：顶部一键「加入文档」（`Ctrl+O`）；上方管理「全部文档 / 最近阅读 / 我的收藏 / 分组 / 标签」，中部直达五大核心学习模块——**学习规划、对话模式、记忆管理、资料检索、模拟测试**；底部集成时钟计时器、主题切换、置顶/收起与全屏入口。
+- **无侵入本地文档库**：原生支持 **PDF、Markdown**，加入 **Word（`.doc` / `.docx`）** 时自动调用本机 Word / WPS / LibreOffice 转为 PDF 并展示转换进度；仅记录文件路径，不复制、不修改原文件。支持 `Ctrl+K` 跨书搜索（可合并扫描版 OCR 命中页码）、多维排序、卡片/列表视图与框选批量操作。
+- **学习模式入库**：加入文档时可开启「学习模式」，填写两道自评与学习目标，作为该批文档的初始学习记忆保存在本机。
+
+<details>
+<summary>查看「加入文档与 Word 转换」窗口预览</summary>
 
 ![加入文档窗口](docs/images/import-dialog.jpg)
 
-### 暖色极简文档库
+</details>
 
-![文档库](docs/images/library.jpg)
+---
 
-## 技术架构
+### 2. 学习规划看板
 
-| 层 | 技术 | 作用 |
-| --- | --- | --- |
-| 界面 | Vue 3 / TypeScript / Vite，PDF.js，KaTeX，Mermaid | 文档库、阅读器、助手面板、设置 |
-| 桌面外壳 | PySide6 / Qt WebEngine | 窗口、拖放、原生文件对话框、全屏 |
-| 本机服务 | Python / aiohttp，SQLite | 只监听 IPv4 回环地址；令牌鉴权的 HTTP 命令与 WebSocket 事件 |
-| 模型运行时 | DeepSeek Harness（Node.js 子进程） | 统一调用用户选择的模型 API，流式输出、工具回传、取消 |
-| 文档转换 | 本机 Word / WPS / LibreOffice | Word 转 PDF，结果缓存在数据目录 |
-| 扫描版识别 | PySide6.QtPdf + Windows WinRT OCR（pywinrt） | 独立低优先级子进程按需离线识别扫描页，结果独立缓存在 `ocr.sqlite3` |
+侧栏首位的 **学习规划**（快捷键 `Ctrl+Shift+P`）将考试倒计时、阅读进度、学习记忆薄弱点与模拟测试成绩聚合到同一看板中，让每天的复习有据可依：
 
-所有模型请求只走一条路：**阅读器界面 → 已认证的本机 Python 服务 → Harness 子进程 → 用户选择的 API 地址**。没有前端直连、通用 HTTP 代理或本机 Codex 登录。
+- **计划总览与进度跟踪**：按课程或考试日期创建多个学习计划并绑定多本教材，自动计算倒计时、日均预算与紧急程度，集中展示阅读进度、阶段任务、里程碑与模拟测试成绩折线。
+- **薄弱知识点汇总**：自动融合模拟测试失分记录与学习记忆中的薄弱项，按近期失分权重排序。
+- **任务与里程碑**：支持「每日任务」（每天零点自动复位）、「阶段任务」与不晚于考试日期的「里程碑」，回车即可快速添加。
+- **今日复习建议与 AI 规划**：不配置 AI 也能离线按进度与薄弱点生成 3–5 条可执行建议，点击一键直达教材对应页、定向模拟测试、带记忆复盘对话或资料检索；配置 AI 预设后可点击「生成 AI 规划」生成定制建议与阶段里程碑（按钮左侧支持独立自选思考强度，生成不设前端时限并可随时「停止生成」，断网或格式不合格自动静默回退本地建议）。
 
-## 项目结构
+![学习规划看板](docs/images/study-plan.jpg)
 
-```text
-阅迁星穹/
-  README.md / USAGE.md      项目说明 / 使用手册
-  Start.cmd                 源码环境一键启动
-  backend/                  Python 本机服务
-    main.py                 入口（源码运行与打包后的 EXE 共用）：--smoke、--harness-smoke、--ocr-smoke、--ocr-worker、--office 等参数
-    requirements.txt        Python 依赖（含 pywinrt Windows OCR 绑定）
-    api/                    HTTP / WebSocket 接口、鉴权与命令分派（server.py）
-    core/                   桌面外壳：Qt 窗口与原生对话框（desktop.py），Windows 凭据与子进程作业（windows.py）
-    runtime/                模型运行时：Harness 子进程管理、请求与取消（harness.py）
-    services/               业务服务：文档库 SQLite（library.py）、Word 转 PDF（word.py）、版本更新（updates.py）、资料检索（materials.py / material_index.py）、扫描版 OCR（ocr_core.py / ocr.py / ocr_worker.py）
-    scripts/                自检脚本：PDF 导入渲染（pdf_smoke.py）、模型运行时（harness_smoke.py）、扫描版识别（ocr_smoke.py）
-    tests/                  后端测试
-  frontend/                 Vue 3 前端
-    src/components/         按业务分组的界面组件
-      plan/                 学习规划看板、侧栏计划清单、今日建议、任务里程碑、薄弱点与成绩趋势
-      assistant/            阅读助手、模型选择、用量、快速解释卡片
-      translate/            翻译助手、选中即译浮窗
-      chat/                 对话模式页、记忆范围、历史、消息与输入栏
-      memory/               记忆管理页、设置区、文档 / 全局记忆面板
-      materials/            资料检索页与结果行
-      exam/                 模拟测试页、出题设置、题目卡片与结果自评
-      reader/               PDF / Markdown 阅读器、扫描页 OCR 提示条（OcrBanner.vue）、文档内搜索、书签、并排选择、标记工具（ink/）
-      library/              加入文档窗口
-      settings/             设置、AI 预设、扫描版识别设置、更新
-      layout/               文件标签、右键菜单、计时器、背景流形
-      markdown/             Markdown 渲染扩展（中文强调、GitHub 语法、公式）
-      ui/                   图标等基础组件
-    src/ai/                 模型预设、统一调用、翻译、解释、阅读助手工作区、模拟测试与学习规划 AI
-    src/plan/               学习规划数据模型、离线规则、数据聚合、存储与状态机
-    src/ocr/                扫描版 OCR 客户端、页型判定、合成文字层、LRU 源与状态管理
-    src/chat/               对话模式的会话状态、模型选择、历史裁剪与存储
-    src/memory/             记忆类型、归一化、事件、提示词、合并、调度、存储与引擎
-    src/materials/          资料检索的类型、RPC、状态机与默认装配
-    src/exam/               模拟测试的状态机、评分、导出与存储
-    src/reader/ src/document/  PDF 渲染核心、选区、标记数据、文档会话
-    src/library/            文档种类、书签、封面、分组、加入文档队列
-    src/sdk/                界面与本机 Python 服务之间的命令和事件通道
-    src/settings/ src/shared/ src/ui/ src/styles/  偏好设置、共享协议、界面工具、样式
-    tests/unit/、tests/sim/  前端单测、Vue 组件模拟测试
-  harness/                  Node 模型运行时（独立 npm 工程，和 frontend 并列）
-  scripts/                  Windows 打包（build-windows.ps1）、安装包（installer.nsi）、图标与版本信息生成
-  docs/                     开发交接（HANDOFF.md）与 README 截图（images/）
-```
+---
 
-## 本地启动
+### 3. 对话模式与学习记忆
 
-### 方式一：安装版 / 免安装版（推荐使用）
+**对话模式** 提供整页沉浸式对话界面，无需打开文档即可直接与模型交流，并与本地 **学习记忆** 系统深度联动：
 
-从 [Releases](https://github.com/luanqi-xionghua/AI-For-Studying/releases) 下载（最新版在最上面，历史版本往下翻）：
+- **灵活选择记忆范围**：输入栏左下角随时切换「不使用记忆」「全局记忆」或「指定某本书的记忆」，也可以一键跳转「记忆管理」查看、编辑或清空记忆条目；「不使用记忆」的会话既不读取也不写入任何记忆。
+- **多模态与多文档对比**：输入栏支持附加最多 6 张图片、最多 3 份文档库书目（2–3 份时自动分书提取证据再合成带页码引用的对比回答）以及仅本次运行有效的本机临时文档（PDF / Markdown / Word）。
+- **独立模型与思考强度**：输入栏右侧直接切换当前对话的模型与思考强度（不影响阅读助手或其他预设），回答支持折叠思考过程、LaTeX 公式、代码高亮与 Mermaid 图表，顶部随时管理最近 40 段历史会话。
 
-- **安装版** `YueqianXingqiong-<版本>-setup.exe`：只为当前用户安装（不需要管理员权限），装到 `%LOCALAPPDATA%\Programs\YueqianXingqiong`，在开始菜单和「设置 → 应用」里显示为「阅迁星穹」，可选桌面快捷方式，支持应用内自动更新。
-- **免安装版** `YueqianXingqiong-<版本>-portable.zip`：完整解压后运行文件夹中的 `YueqianXingqiong.exe`，不要从压缩包内启动或只移动 EXE。更新会就地刷新这个文件夹，不写卸载项或快捷方式。旧版单文件用户请从发布页手动迁移一次；书库和设置不用搬。
+![对话模式与记忆范围选择](docs/images/chat-mode.jpg)
 
-两种版本共用同一个数据目录。下载后可用同一页面的 `SHA256SUMS.txt` 核对文件。安装包和程序没有代码签名证书，首次运行时 Windows SmartScreen 可能提示「已保护你的电脑」，确认来源后点「更多信息 → 仍要运行」。
+---
 
-### 方式二：源码运行（推荐开发）
+### 4. 资料检索
 
-需要 Windows、Python 3.13 x64、Node.js（本项目用 Node 26 x64）和 npm。在项目根目录执行：
+**资料检索** 聚合了 **OpenISE、SYSU-Exam 与破壁计划** 三个公开高校课程资料目录（近 3,000 条目录），帮你快速定位历年期末/期中试卷、课后答案、课堂笔记与课件讲义：
+
+- **本机离线高速检索**：首次点「同步资料索引」只拉取公开文件列表（约 2 MB，不下载任何文件），之后搜索全部在本机完成，断网也能查；内置示例芯片与最近搜索记录，支持「高数 / 线代 / 计网 / 模电 / 概统 / 大物」等常见课程简称。
+- **文档库联合去重**：本地文档库已有的书目会排在最前，网络结果中若与书库同名会标出「你已有」。
+- **AI 辅助改写与重排**：配置 AI 预设并开启「AI 辅助」时，使用「设置 → AI → 记忆管理与AI辅助资料排序」的预设与思考强度，先将口语改写成规范课程名与资料类型，再对前 12 条候选重新排序并写明理由（模型不编造链接）。
+- **只给原站链接**：点击结果在系统默认浏览器打开 GitHub 或破壁计划镜像，应用不下载、不代托管第三方文件。
+
+![资料检索页面](docs/images/materials-search.jpg)
+
+---
+
+### 5. 模拟测试
+
+**模拟测试** 只需四步即可基于你的教材生成一套带原文出处的高质量自测卷：
+
+1. **选一本书**：从本地文档库中搜索并选择 PDF / Markdown / Word 教材。
+2. **选模型**：独立选择出题用的模型预设与思考强度（不影响阅读助手）。
+3. **出题要求（选填）**：指定章节范围、题型偏好或重点方向（例如「只考第三章；多出计算题」）。
+4. **题型配比**：支持「自动判断（推荐）」（先读目录与前几页识别学科，理工科用 A、文科用 B、混合用 C）或手动选择计算推导型 / 记忆论述型 / 混合型。
+
+- **带来源分批出卷**：模型先做知识点规划再分 4 批生成 20 题（满分 200 分），每题附带原文页码或行号；某批失败可单独重新生成，出题中随时可停止。
+- **自动判分 + 大题自评 + 写入记忆**：单选、多选自动判分，大题在结果页展开参考答案与评分要点自评；交卷后自动统计各题型得分与薄弱知识点，离开结果页时可将分数与薄弱点写入学习记忆（不写题干原文），并支持一键导出 Markdown 试卷加入文档库。
+
+![模拟测试出题配置](docs/images/mock-exam.jpg)
+
+---
+
+### 6. 深度阅读、阅读助手、翻译助手与扫描版 OCR
+
+打开任意文档即可进入专注阅读工作区：
+
+- **PDF / Markdown 阅读器**：连续滚动渲染、文档内搜索（`Ctrl+F`）、目录、书签、钢笔 / 荧光笔 / 下划线标记，支持最多 **三份文档并排阅读**（`Ctrl+\`）与同书双开。
+- **阅读助手与翻译助手**：右侧「阅读助手」自动检索当前文档并引用页码证据作答，支持 `Alt+Shift+S` 框选图表公式提问、多助手窗口、`/btw` 旁支提问与 `/compress` 摘要压缩；左侧「翻译助手」（`Ctrl+T`）支持选中即译与多语种互译，选中文字按鼠标中键触发「快速解释」；三者都会自动读取当前文档的学习记忆。
+- **扫描版 PDF 按需轻量 OCR**：调用 Windows 10/11 系统自带 WinRT OCR + QtPdf 在低优先级子进程中完全离线识别扫描页（零额外大模型体积、原 PDF 只读不改），自动合成透明文字层支持选字、复制、划词翻译与全文搜索，支持后台全书批量识别与断点续跑；配置识图模型后还可选用「高精度识别（AI）」转写复杂公式与手写内容。
+
+![阅读助手与翻译助手](docs/images/reading-assistants.jpg)
+
+---
+
+## 核心特性速览
+
+| 维度 | 说明 |
+| --- | --- |
+| **文档支持** | 原生 PDF / Markdown；Word（`.doc` / `.docx`）本机自动转 PDF；扫描版 PDF 离线按需 OCR + 可选 AI 识图转写 |
+| **学习闭环** | 文档库 → 深度阅读/划词翻译/问答 → 自动沉淀学习记忆 → 学习规划看板 → 资料检索 & 模拟测试 → 反馈回记忆 |
+| **多模型自带 API** | 支持 DeepSeek、OpenAI、Claude（Anthropic）、Kimi、智谱 GLM、通义千问及任意自定义接口（Chat Completions / Responses / Anthropic Messages），支持本机 Ollama / LM Studio |
+| **精细预设分流** | 「设置 → AI → 各处默认预设」分四行配置：阅读助手与学习规划、翻译、快速解释、记忆管理与AI辅助资料排序；学习规划、对话模式、翻译助手与模拟测试均支持独立控制思考强度 |
+| **外观与交互** | 液态玻璃 / 新液态玻璃 / 暖色极简（默认）/ 铅笔草稿 × 浅色 / 深色（8 套完整主题）；所有快捷键可自定义 |
+| **本地优先** | 书库、记忆、规划与试卷存于本机 `library.sqlite3` 并支持一键备份恢复；API Key 使用 Windows DPAPI 加密，界面无法读回明文 |
+
+---
+
+## 本地启动与打包
+
+### 方式一：安装版 / 免安装版（推荐普通用户）
+
+从 [Releases](https://github.com/luanqi-xionghua/AI-For-Studying/releases) 下载（最新版排在最上面）：
+
+- **安装版 `YueqianXingqiong-<版本>-setup.exe`**：仅安装给当前用户（无需管理员权限），装至 `%LOCALAPPDATA%\Programs\YueqianXingqiong`，创建开始菜单项与可选桌面快捷方式，支持应用内自动校验与一键更新。
+- **免安装版 `YueqianXingqiong-<版本>-portable.zip`**：完整解压后运行目录中的 `YueqianXingqiong.exe`（请勿直接在压缩包内启动或单独移动 EXE），支持就地便携更新。
+
+两种形态共用同一数据目录，下载后可用同页的 `SHA256SUMS.txt` 校验文件完整性。安装包未附带商业代码签名证书，首次运行如遇 Windows SmartScreen 提示，确认来源为本仓库 Releases 后点「更多信息 → 仍要运行」即可。
+
+### 方式二：源码运行（推荐开发者）
+
+需要 Windows 10/11 x64、Python 3.13 x64、Node.js（推荐 Node 26 x64）与 npm。在项目根目录执行：
 
 ```powershell
 py -3.13 -m venv .venv
@@ -117,86 +151,131 @@ npm.cmd --prefix frontend run build
 .\.venv\Scripts\python.exe backend\main.py
 ```
 
-配置好后也可以双击 `Start.cmd`。改了前端请重新构建并重启窗口；只改 Python 则重启即可。直接打开前端网址不会启动阅读器。
+环境就绪后也可直接双击根目录的 `Start.cmd`。修改前端后需重新运行 `npm.cmd --prefix frontend run build` 并重启窗口；仅修改 Python 时直接重启即可。请勿用浏览器直接打开前端静态页面。
 
-### 打包
+### 打包 Windows 发布物
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install 'PyInstaller>=6.18,<7'
-winget install NSIS.NSIS --source winget          # 只有生成安装包时需要
-powershell.exe -NoProfile -File scripts\build-windows.ps1 -Test -Release
+winget install NSIS.NSIS --source winget          # 仅生成 setup.exe 安装包时需要
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\build-windows.ps1 -Test -Release
 ```
 
-先关闭正在运行的阅迁星穹，否则无法覆盖 `dist` 里的文件。`-Test` 会先跑前后端测试，打包后再实际启动 EXE 检查 Harness 和 PDF；`-Installer` 另用 NSIS 生成安装包；`-Release` 含 `-Installer`，并在 `dist\release\` 放好发布用的安装包、便携版和 `SHA256SUMS.txt`。PowerShell 执行策略受限时加 `-ExecutionPolicy Bypass`。图标由 `scripts/make-icon.py` 从 `frontend/public/favicon.svg` 生成，EXE 的版本信息由 `scripts/make-version-info.py` 按 `backend/__init__.py` 的 `VERSION` 生成。安装版和便携版共用 PyInstaller 目录构建：Qt、前端、Harness 和 Node 位于 EXE 旁的专用运行库目录，启动时不再解包；默认用 Node 26.13.0 打包，更换 Node 时用 `KAIZHI_NODE_LICENSE` 指向对应版本的 LICENSE。
+打包前请关闭来自本仓库 `dist` 目录的运行实例。`-Test` 会先运行全量前后端测试，打包后对生成的 EXE 依次执行 `--harness-smoke`、`--smoke` 与 `--ocr-smoke` 三项冒烟检查；`-Release` 自动包含 `-Installer`，最终在 `dist\release\` 生成安装包、便携版压缩包与 `SHA256SUMS.txt`。版本号统一从 `backend/__init__.py` 的 `VERSION` 读取。
 
-## 环境变量
+---
 
-| 变量 | 作用 |
-| --- | --- |
-| `KAIZHI_DATA_DIR` | 改用别的数据目录（同 `--data-dir`）。默认 `%APPDATA%\com.phydog.reading.python` |
-| `KAIZHI_RELEASE_REPO` | 检查更新用的 GitHub 仓库，默认 `luanqi-xionghua/AI-For-Studying` |
-| `KAIZHI_NODE_LICENSE` | 打包时随 EXE 附带的 Node 许可文件 |
-| `KAIZHI_TEST_OFFICE=1` | 测试时用本机 Word / WPS / LibreOffice 做一次真实转换 |
-| `KAIZHI_TEST_OCR=1` | 测试时启动真实 QtPdf + Windows WinRT OCR 子进程跑端到端识别 |
+## 技术架构与项目结构
+
+| 层 | 技术栈 | 职责 |
+| --- | --- | --- |
+| **前端界面** | Vue 3 / TypeScript / Vite，PDF.js，KaTeX，Mermaid | 文档库、阅读器、学习规划、对话模式、记忆管理、资料检索、模拟测试与设置 |
+| **桌面外壳** | PySide6 / Qt WebEngine | 桌面窗口、拖放、原生文件对话框、全屏、单实例激活与崩溃看护 |
+| **本机服务** | Python / aiohttp，SQLite（WAL + FTS5） | 仅监听 IPv4 回环地址；令牌鉴权的 HTTP 命令与 WebSocket 事件流 |
+| **模型运行时** | DeepSeek Harness（Node.js 子进程） | 统一适配多服务商协议、流式输出、文档工具回传与请求取消 |
+| **文档转换** | 本机 Word / WPS / LibreOffice | Word 转 PDF 并在本地缓存 |
+| **扫描版 OCR** | PySide6.QtPdf + Windows WinRT OCR（`pywinrt`） | 独立低优先级子进程离线按需识别，结果独立缓存在 `ocr.sqlite3` |
+
+所有模型请求只走一条受控链路：**阅读器界面 → 已认证的本机 Python 服务 → Harness 子进程 → 用户选择的 API 地址**，前端绝不直连外网。
+
+```text
+AI-For-Studying/
+  README.md / USAGE.md      项目说明 / 使用手册
+  Start.cmd                 源码环境一键启动
+  backend/                  Python 本机服务
+    main.py                 主入口（源码与打包 EXE 共用）：--smoke / --harness-smoke / --ocr-smoke / --ocr-worker / --office
+    requirements.txt        Python 依赖（含 pywinrt Windows OCR 绑定）
+    api/                    HTTP / WebSocket 接口、鉴权与命令分派（server.py）
+    core/                   桌面外壳（desktop.py）、Windows DPAPI 凭据与子进程作业（windows.py）、日志（applog.py）
+    runtime/                Harness 子进程管理、并发控制与取消（harness.py）
+    services/               文档库（library.py）、Word 转换（word.py）、更新器（updates.py）、资料检索（materials*.py）、模拟测试导出（exams.py）、扫描版 OCR（ocr*.py）
+    scripts/                自检脚本（pdf_smoke.py / harness_smoke.py / ocr_smoke.py）
+    tests/                  后端单元测试（unittest）
+  frontend/                 Vue 3 + TypeScript 前端
+    src/components/         按业务域划分的界面组件（plan / chat / memory / materials / exam / reader / assistant / translate / library / settings / layout / ui）
+    src/ai/                 模型预设、统一单次调用（complete.ts）、阅读助手工作区、翻译、解释、模拟测试、资料检索与学习规划 AI
+    src/plan/               学习规划数据模型、离线规则、数据聚合、存储与状态机
+    src/ocr/                扫描版 OCR 客户端、页型判定、合成透明文字层、LRU 源与状态管理
+    src/chat/               对话模式会话状态、记忆范围、附件、模型选择与存储
+    src/memory/             学习记忆类型、归一化、事件、提示词、合并、调度与引擎
+    src/materials/          资料检索契约、RPC、状态机与默认装配
+    src/exam/               模拟测试状态机、评分、导出与存储
+    src/reader/ src/document/  PDF 渲染核心、选区、索引、标记与文档会话
+    src/library/ src/sdk/ src/settings/ src/shared/ src/styles/
+    tests/unit/、tests/sim/  前端 Node 单元测试、Vue 组件模拟测试
+  harness/                  独立 Node 模型运行时工程
+  scripts/                  Windows 打包脚本（build-windows.ps1 / freeze.ps1 / installer.nsi）与图标/版本资源生成
+  docs/                     架构说明（STRUCTURE.md）、开发交接（HANDOFF.md）、方案文档、发布说明与截图（images/）
+```
+
+---
 
 ## 开发与测试
 
-先构建前端，再在项目根目录执行：
+### 环境变量
+
+| 变量 | 作用 |
+| --- | --- |
+| `KAIZHI_DATA_DIR` | 指定独立数据目录（同 `--data-dir`）。默认 `%APPDATA%\com.phydog.reading.python` |
+| `KAIZHI_RELEASE_REPO` | 检查更新用的 GitHub 仓库，默认 `luanqi-xionghua/AI-For-Studying` |
+| `KAIZHI_NODE_LICENSE` | 打包时随 EXE 附带的 Node 许可文件 |
+| `KAIZHI_TEST_OFFICE=1` | 测试时调用本机 Word / WPS / LibreOffice 执行真实转换 |
+| `KAIZHI_TEST_OCR=1` | 测试时启动真实 QtPdf + Windows WinRT OCR 子进程运行端到端识别 |
+
+### 测试与自检命令
 
 ```powershell
-npm.cmd --prefix frontend test                                        # 前端单测
-npm.cmd --prefix frontend run build                                   # 类型检查与构建
-.\.venv\Scripts\python.exe -m unittest discover -s backend/tests -t . -v   # 后端测试
-.\.venv\Scripts\python.exe backend\main.py --smoke                    # 临时书库导入合成 PDF，检查渲染与本地接口
-.\.venv\Scripts\python.exe backend\main.py --harness-smoke            # 本机模拟 API 检查模型运行时，不用真实密钥
-.\.venv\Scripts\python.exe backend\main.py --ocr-smoke                # 合成图片 PDF 检查 QtPdf + Windows OCR 子进程
-# 打包后：等待 GUI 程序退出，ExitCode 应为 0
-(Start-Process .\dist\YueqianXingqiong\YueqianXingqiong.exe -ArgumentList '--smoke' -WindowStyle Hidden -Wait -PassThru).ExitCode
-(Start-Process .\dist\YueqianXingqiong\YueqianXingqiong.exe -ArgumentList '--ocr-smoke' -WindowStyle Hidden -Wait -PassThru).ExitCode
+npm.cmd --prefix frontend test                                              # 前端单元测试（Node 原生测试运行器）
+npm.cmd --prefix frontend run build                                         # TypeScript 类型检查（vue-tsc）与 Vite 构建
+.\.venv\Scripts\python.exe -m unittest discover -s backend/tests -t . -v    # 后端单元测试
+.\.venv\Scripts\python.exe backend\main.py --smoke                          # 临时书库导入合成 PDF，检查渲染与本机接口
+.\.venv\Scripts\python.exe backend\main.py --harness-smoke                  # 本机模拟 API 检查模型运行时，无需真实密钥
+.\.venv\Scripts\python.exe backend\main.py --ocr-smoke                      # 合成图片 PDF 检查 QtPdf + Windows OCR 子进程
 ```
 
-关键入口：
+### 关键模块入口
 
 | 功能 | 位置 |
 | --- | --- |
-| 启动、窗口、选择文件、拖放与全屏 | `backend/main.py`、`backend/core/desktop.py` |
+| 启动、窗口、原生对话框、拖放与全屏 | `backend/main.py`、`backend/core/desktop.py` |
 | 桌面命令、二进制响应、流式事件与鉴权 | `backend/api/server.py`、`frontend/src/sdk/python.ts` |
-| SQLite、全文检索、备份恢复、重定位、导入校验 | `backend/services/library.py` |
-| Word 转换与失败原因、Windows 凭据 | `backend/services/word.py`、`backend/core/windows.py` |
-| 加入文档窗口与导入队列 | `frontend/src/components/library/ImportDialog.vue`、`frontend/src/library/importer.ts` |
-| AI 运行时、取消、文档工具回传 | `backend/runtime/harness.py`、`harness/runtime.mjs`、`frontend/src/ai/harness.mjs` |
-| 单次任务（翻译、解释、出题）入口 | `frontend/src/ai/complete.ts` |
-| PDF 连续渲染/选区/索引、AI 文档工具与请求队列 | `frontend/src/reader/core/`、`frontend/src/shared/` |
-| 更新筛选、SHA-256 验证与安装 | `backend/services/updates.py` |
+| SQLite 书库、全文检索、备份恢复、重定位 | `backend/services/library.py` |
+| Word 转换与 Windows DPAPI 凭据 | `backend/services/word.py`、`backend/core/windows.py` |
+| AI 运行时、取消与文档工具回传 | `backend/runtime/harness.py`、`harness/runtime.mjs`、`frontend/src/ai/harness.mjs` |
+| 一次性模型调用路由（翻译 / 解释 / 检索 / 规划） | `frontend/src/ai/complete.ts`、`frontend/src/ai/settings.mjs` |
+| 学习规划看板与 AI 规划 | `frontend/src/plan/`、`frontend/src/ai/plan.ts`、`frontend/src/components/plan/` |
+| 扫描版 PDF OCR 引擎与合成文字层 | `backend/services/ocr*.py`、`frontend/src/ocr/` |
+| 应用内更新筛选、SHA-256 校验与安装 | `backend/services/updates.py` |
 
-学习相关的功能已经接入：学习规划看板、对话模式、学习记忆与记忆管理、资料检索、模拟测试以及扫描版 PDF 按需 OCR；阅读助手（含文档工具调用）、翻译助手、快速解释和「猜你想问」都会读取学习记忆。学习规划、学习记忆、模拟测试与对话模式记录属于应用数据，保存在本机文档库 `settings` 表并随备份同步；扫描版 OCR 结果独立保存在 `ocr.sqlite3` 缓存中，不进入文档库备份。
+---
 
 ## 数据、隐私与安全说明
 
-- 默认数据目录是 `%APPDATA%\com.phydog.reading.python`。不要把 `--data-dir` 或 `KAIZHI_DATA_DIR` 指向已有书库所在的目录，也不要让两个实例同时写同一个数据库。
-- 设置 → 文档库可以导出 SQLite 备份；恢复会**替换当前书库**（进度、书签、分组、AI 对话、学习记忆和对话模式记录），不含原文件和单独加密的 API 密钥。文件移动后可在书卡重新定位，保留原 ID 和阅读记录。
-- 需要试读另一份书库时，先退出程序并备份，把 `library.sqlite3` 与存在的 `-wal` / `-shm` 一并复制到**新的空目录**，再运行 `backend\main.py --data-dir "副本的绝对路径"`。凭据需单独复制 `credentials`，DPAPI 数据只能由原 Windows 用户读取。界面偏好不会随书库一起迁移。
-- **API 密钥**：请在设置里为使用的 API 地址输入一次；密钥按服务商和完整端点隔离，可只放内存，勾选「记住」才写入 Windows DPAPI；界面不能读回明文，也不会回退到其他账号或服务商。远程 API 须 HTTPS，本机兼容服务可用回环 HTTP。
-- **发给模型的内容**：选区、阅读器检索出的证据和按需截图会发给用户所选的服务商。Harness 只装载模型服务和多服务商适配器，不加载 Shell、磁盘工具、用户的 Harness 配置或会话日志插件。
-- **学习记忆、学习规划与对话模式记录**：保存在本机文档库的 `settings` 表里，随备份导出与恢复；模型预设（包括「记忆管理与AI辅助资料排序」用的预设与思考强度、学习规划自选的思考强度）保存在本机，不随备份迁移。只有在你实际用到记忆或点击「生成 AI 规划」的功能里，相应的脱敏摘要才会随请求发给你配置的模型服务商，不会发送本机路径或整本书内容。「不使用记忆」的对话既不读取也不写入记忆。
-- **扫描版 PDF 识别（OCR）**：默认使用 Windows 系统自带的 WinRT OCR 在本机完全离线完成，原 PDF 只读不改，本机路径不会暴露给前端或日志；识别结果只保存在数据目录的独立缓存库 `ocr.sqlite3`，不写入 `library.sqlite3`，也不随文档库备份导出，可随时在「设置 → 文档库 → 扫描版识别」一键清空。仅当你主动点击提示条中的「高精度识别（AI）」并在二次确认后，当前页图像才会发送给你配置的识图模型服务商。
-- **资料检索**：只有在「资料检索」页点「同步资料索引」或「更新索引」时，本机 Python 服务才会访问三个公开来源——`api.github.com`（读取 OpenISE、SYSU-Exam 两个公开仓库的文件目录）和 `arxiv.jaison.ink`（读取「破壁计划」的公开资料列表）；请求只带应用名作为 User-Agent，不带账号、密钥、搜索词或任何文档信息，界面本身不直接联网。目录缓存在数据目录的 `materials.sqlite3`，只是缓存：不进文档库备份，恢复备份也不会替换它，可以在资料检索页「⋯ → 清空本地索引」，或退出后删除这个文件。搜索在本机完成；你的文档库只在本机参与匹配，书名不会发给任何网站或模型。配置了 AI 预设、并开着「AI 辅助」时，会先把你输入的搜索词发给「记忆管理与AI辅助资料排序」那一行所选预设的模型服务商，用来改写成更规范的检索词；搜索出结果后，再发送至多 12 条候选资料的标题、课程、类别、格式、年份，用来重新排序并各写一句理由；模型不会生成链接。点击结果只会用系统默认浏览器打开 `github.com` 或 `arxiv.jaison.ink` 上的页面，应用不下载、不预览这些文件；资料的版权归原作者和原站点所有。
-- 本地服务只监听 IPv4 回环地址；特权请求校验 Host、来源和每次启动生成的令牌，WebSocket 也须认证。不要把接口暴露到局域网或公网。
+- **数据目录与隔离**：默认数据目录为 `%APPDATA%\com.phydog.reading.python`。请勿让两个实例同时写同一个书库；如需试读副本，先退出程序并把 `library.sqlite3`（及存在的 `-wal` / `-shm`）复制到空目录，再以 `--data-dir "<副本绝对路径>"` 启动。
+- **备份与恢复**：在「设置 → 文档库」可导出/恢复 SQLite 备份，包含文档条目、阅读进度、书签、分组、AI 对话、学习记忆、学习规划、模拟测试与对话模式记录；不含原文件与 API 密钥。模型预设（含「记忆管理与AI辅助资料排序」预设与思考强度、学习规划自选思考强度）仅存本机，不随备份迁移。
+- **API 密钥安全**：密钥按服务商与完整端点地址隔离，可仅存内存，勾选「记住密钥」时经 Windows DPAPI 加密保存；界面无法读回明文。远程 API 强制 HTTPS，仅本机回环地址允许 HTTP。
+- **外发内容边界**：仅在你主动提问、翻译、生成学习规划、出题或二次确认「高精度识别（AI）」时，相关的选文、检索证据、脱敏摘要或单页图像才会发往你配置的模型服务商；不会上传本机路径或整本书全文。Harness 只加载模型适配器，不加载 Shell 或磁盘工具。
+- **扫描版 OCR 与资料检索缓存**：OCR 结果独立存于 `ocr.sqlite3`，资料目录缓存独立存于 `materials.sqlite3`，均不进文档库备份，随时可在应用内一键清空。资料检索同步时仅由本机 Python 服务访问公开目录（`api.github.com` 与 `arxiv.jaison.ink`），不携带文档信息或搜索词；开启「AI 辅助」时，仅把搜索词与至多 12 条候选元数据发给「记忆管理与AI辅助资料排序」所选预设的模型服务商。
+- **回环鉴权**：本机 HTTP / WebSocket 服务仅监听 IPv4 回环地址，所有特权命令校验 Host、Origin 与每次启动生成的随机令牌。
+
+---
 
 ## 更新与发布
 
-版本号只在 `backend/__init__.py` 的 `VERSION` 里改一处，EXE 版本信息、安装包和更新器都从这里读。发布新版本：
+版本号统一维护在 `backend/__init__.py`（`VERSION`）及 `frontend/package.json` / `package-lock.json`。发布新版本：
 
-1. 改 `VERSION`，运行 `scripts\build-windows.ps1 -Test -Release`。
-2. 在 GitHub 新建 Release，标签 `vX.Y.Z`，上传 `dist\release\` 里的三个文件，例如：
-   `gh release create vX.Y.Z dist\release\* --repo luanqi-xionghua/AI-For-Studying --title "阅迁星穹 X.Y.Z" --notes-file <说明文件>`
+1. 更新版本号并编写 `docs/release-notes-<版本>.md`，执行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\build-windows.ps1 -Test -Release`。
+2. 推送 `main` 与标签 `vX.Y.Z`，创建 GitHub Release 并上传 `dist\release\` 中的安装包、便携版与 `SHA256SUMS.txt`：
+   ```powershell
+   gh release create vX.Y.Z dist\release\* --repo luanqi-xionghua/AI-For-Studying --title "阅迁星穹 X.Y.Z" --notes-file docs/release-notes-X.Y.Z.md
+   ```
 
-应用内更新器只认 `vX.Y.Z`（也接受旧的 `python-vX.Y.Z`）标签下、GitHub 记录了 SHA-256 摘要的 `YueqianXingqiong-X.Y.Z-setup.exe`，下载后校验摘要再静默更新并自动重新打开。便携版还会确认该 Release 提供同版本 `-portable.zip`，使用同一已校验更新包的便携模式，仅更新自己的目录。数据目录 `com.phydog.reading.python` 和 `KAIZHI_*` 变量保持既有命名，已保存的书库与设置继续可用。源码模式只提示新版本。推送源码不会自动生成 Release。
+应用内更新器会校验 `vX.Y.Z` 标签下附件的 SHA-256 摘要，安装版与便携版均支持自动更新。详细研发记录与交接文档见 [docs/HANDOFF.md](docs/HANDOFF.md) 与 [docs/STRUCTURE.md](docs/STRUCTURE.md)。
 
-变更记录、验收边界和后续事项见 [开发交接](docs/HANDOFF.md)，使用方法见 [使用手册](USAGE.md)。
+---
 
 ## License
 
-项目代码使用 [MIT 许可](LICENSE)；第三方组件见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+本项目以 [MIT 许可](LICENSE) 发布；第三方组件许可声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
-本项目是在 [graohene10-spec/pdf-copilot](https://github.com/graohene10-spec/pdf-copilot) 的基础上重写并扩展而来。上游以 MIT 许可发布（`Copyright (c) 2026 PDF Copilot contributors`），本项目按 MIT 要求保留其版权声明；上游许可原文见 [LICENSE-pdf-copilot](LICENSE-pdf-copilot)。
+本项目是在 [graohene10-spec/pdf-copilot](https://github.com/graohene10-spec/pdf-copilot) 基础上重写并持续扩展而来，按 MIT 许可要求保留上游版权声明（`Copyright (c) 2026 PDF Copilot contributors`），上游许可原文见 [LICENSE-pdf-copilot](LICENSE-pdf-copilot)。
