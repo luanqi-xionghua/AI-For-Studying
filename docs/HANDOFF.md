@@ -547,3 +547,23 @@ SQLite `settings` 表：`memory.v1.index`、`memory.v1.global`、`memory.v1.doc.
   | `SHA256SUMS.txt` | 201 | `236d87dafcffcd4f4d889a93fff794077bfe52c3c9e3e9ce39bf73beaa018a82` |
 - GitHub Release：<https://github.com/luanqi-xionghua/AI-For-Studying/releases/tag/v1.4.5>（非 draft、非 prerelease，title「阅迁星穹 1.4.5」）。GitHub API 记录的三个资产 `size` 与 `digest` 与上表完全一致。
 - 更新器实测：用 `gh api` 拉取线上 Release JSON，模拟停在 `1.4.0` 的冻结客户端调用 `Updates.update_check()`（`setup` 与 `portable` 两种形态），均返回 `version=1.4.5`、`tag=v1.4.5` 且 `installer` 指向 `YueqianXingqiong-1.4.5-setup.exe` 与对应 SHA-256；停在 `1.4.5` 时返回 `None`。未实际下载或安装。
+
+## 资料检索：新增 SYSU-DOCS 来源与 4 网站分站展示（1.5.0）
+
+- **新增第 4 来源 `SYSU-DOCS`**：接入 `luanqi-xionghua/AI-For-Studying-resourse-index`（`main`），解析 `SYSU-DOCS-Kang/<科目>/*.pdf`（过滤 `说明.txt`、`文件清单.csv`）并用纯标准库 `zipfile` + `xml.etree.ElementTree` 拆解 `SYSU-DOCS-Original/SYSU-DOCS.xlsx` 的百度网盘分享链接与提取码（白名单 `OPEN_HOSTS` 扩展 `pan.baidu.com`，`FETCH_HOSTS` 扩展 `raw.githubusercontent.com` 且失败回落 GitHub Git Blob API）。`materials.sqlite3` 升级至 `SCHEMA_VERSION = 2`，提供 `v1 → v2` 原地无损迁移。
+- **4 网站分站选择与按需单站 AI 重排**：`material_index.search()` 原生按 `openise / sysu / arxiv / sysu-docs` 独立分桶、独立去重并各保留前 30 条，单站主链与 `links` 严格归属该站；前端搜索完成后先在「文档库里已有」下方陈列 4 个网站卡片（只展示网站名称、命中条数与网址），点击任意网站才在下方展示该网站结果并按需触发该站前 12 条的 AI 重排（按站点缓存）；结果行移除跨站镜像按钮并新增「在百度网盘打开」；修复搜索栏下方改写提示 `.materials-rewritten` 与居中搜索栏对齐问题。
+- **未改动**：`library.sqlite3`（`user_version` 仍为 1）、`ocr.sqlite3`、`harness/`、AI 预设结构与备份格式均未变动，无新增第三方依赖。
+
+### 1.5.0 发布（2026-12-23）
+
+- 版本：`backend/__init__.py` 的 `VERSION`、`frontend/package.json`、`frontend/package-lock.json` 统一为 **1.5.0**；tag **`v1.5.0`**（轻量标签，指向 `main` 发布提交 `de847f1`，其下为 `62c63b4` 的资料检索改动与文档同步）。
+- 完整发布说明见 `docs/release-notes-1.5.0.md`，与 GitHub Release `v1.5.0` 正文一致。
+- 验证（本机实跑）：`scripts\build-windows.ps1 -Test -Release` 退出码 0（后端 **Ran 144 tests, OK (skipped=2)**，前端 **769/769**；打包后 EXE 的 `--harness-smoke`、`--smoke`、`--ocr-smoke` 三项全部 passed → NSIS 安装包 → `dist\release\`）。真实同步 `SYSU-DOCS` 实测拉取 59 条（38 份 PDF + 21 条百度网盘课程资料，0 杂项）。
+- 发布物（`dist\release\`，已上传 GitHub Release）：
+  | 文件 | 大小（字节） | SHA-256 |
+  |---|---:|---|
+  | `YueqianXingqiong-1.5.0-setup.exe` | 197839221 | `a9825941f1e56c65b3e16dcb9d8e61cee7b3f03e1fba25098f1f46dfdd4f6815` |
+  | `YueqianXingqiong-1.5.0-portable.zip` | 282047253 | `5a924e311afd27f8c6e998db2619a08db8aaec0f690bad06577eb9ff33bc9ef5` |
+  | `SHA256SUMS.txt` | 201 | `86828d247a2aef3208b98a1a5ca87926ab9de6b3105d7937d25ff7222a24ae59` |
+- GitHub Release：<https://github.com/luanqi-xionghua/AI-For-Studying/releases/tag/v1.5.0>（非 draft、非 prerelease，title「阅迁星穹 1.5.0」）。GitHub API 记录的三个资产 `size` 与 `digest` 与上表完全一致。
+- 更新器实测：用 `gh api` 拉取线上 Release `v1.5.0` JSON，模拟停在 `1.4.5` 的客户端调用 `Updates.update_check()`（安装版与便携版两种形态），均准确识别 `version=1.5.0`、`tag=v1.5.0` 及对应资产摘要；停在 `1.5.0` 时返回 `None`。未实际下载或安装。
