@@ -8,10 +8,11 @@
 import { computed, reactive } from 'vue'
 import type {
   IntentKey, LibraryHit, MaterialHit, MaterialLink, MaterialProgress, MaterialSearchResult,
-  MaterialStatus, MaterialSyncResult, MaterialsClient, SyncPhase,
+  MaterialSiteBucket, MaterialStatus, MaterialSyncResult, MaterialsClient, SiteKey, SyncPhase,
 } from './types.ts'
 import {
-  MATERIALS_LIMITS, MATERIALS_STORAGE_KEY, friendlyMaterialError, materialErrorCode,
+  MATERIALS_LIMITS, MATERIALS_STORAGE_KEY, SITE_META, SITE_ORDER,
+  friendlyMaterialError, materialErrorCode,
 } from './types.ts'
 
 export type RerankInput = {
@@ -35,7 +36,7 @@ export type MaterialsView = 'loading' | 'unsynced' | 'first-sync' | 'first-sync-
 
 export type MaterialBanner = {
   tone: 'info' | 'warn' | 'error'
-  kind: 'progress' | 'failed' | 'partial' | 'recovered' | 'stale'
+  kind: 'progress' | 'failed' | 'partial' | 'recovered' | 'stale' | 'new-source'
   text: string
 }
 
@@ -85,6 +86,7 @@ export function createMaterialsState(deps: MaterialsDeps) {
       rewritten: '',
       running: false,
       result: null as MaterialSearchResult | null,
+      selectedSite: null as SiteKey | null,
       error: '',
       staleAfterSync: false,
     },
@@ -150,13 +152,45 @@ export function createMaterialsState(deps: MaterialsDeps) {
 
   // ---------------------------------------------------------------- 派生视图
 
+  const siteBuckets = computed<MaterialSiteBucket[]>(() => {
+    const result = state.search.result
+    if (!result) return []
+    if (Array.isArray(result.sites) && result.sites.length) return result.sites
+    return SITE_ORDER.map(key => {
+      const meta = SITE_META[key]
+      const matched = result.results.filter(hit => {
+        const hitSources = hit.links?.length ? hit.links.map(link => link.source) : [hit.source]
+        return hitSources.some(src => meta.sources.includes(src))
+      })
+      return {
+        key: meta.key,
+        label: meta.label,
+        url: meta.url,
+        host: meta.host,
+        description: meta.description,
+        total: matched.length,
+        results: matched,
+      }
+    })
+  })
+
+  const activeSite = computed<MaterialSiteBucket | null>(() => {
+    const selected = state.search.selectedSite
+    if (!selected) return null
+    return siteBuckets.value.find(bucket => bucket.key === selected) ?? null
+  })
+
+  const hasNetworkHits = computed(() =>
+    siteBuckets.value.some(bucket => bucket.total > 0) || Boolean(state.search.result?.results.length),
+  )
+
   const view = computed<MaterialsView>(() => {
     if (!state.ready) return 'loading'
     const search = state.search
     if (search.submitted && search.running && !search.result) return 'searching'
     if (search.submitted && search.error) return 'search-error'
     if (search.submitted && search.result
-      && (search.result.results.length || search.result.library.length)) return 'results'
+      && (hasNetworkHits.value || search.result.library.length)) return 'results'
     if (search.submitted && search.result) return 'no-result'
     const status = statusView.value
     if (status.state === 'empty' && state.sync.running) return 'first-sync'
@@ -166,11 +200,11 @@ export function createMaterialsState(deps: MaterialsDeps) {
   })
 
   const displayed = computed<MaterialHit[]>(() => {
-    const result = state.search.result
-    if (!result) return []
+    const bucket = activeSite.value
+    if (!bucket) return []
     const order = state.rerank.order
-    if (!order || !order.length) return result.results
-    const byId = new Map(result.results.map(item => [item.id, item]))
+    if (!order || !order.length) return bucket.results
+    const byId = new Map(bucket.results.map(item => [item.id, item]))
     const head: MaterialHit[] = []
     const seen = new Set<string>()
     for (const id of order) {
@@ -180,7 +214,7 @@ export function createMaterialsState(deps: MaterialsDeps) {
         seen.add(id)
       }
     }
-    return [...head, ...result.results.filter(item => !seen.has(item.id))]
+    return [...head, ...bucket.results.filter(item => !seen.has(item.id))]
   })
 
   const banner = computed<MaterialBanner | null>(() => {
@@ -200,11 +234,11 @@ export function createMaterialsState(deps: MaterialsDeps) {
     if (state.sync.result?.partial && !state.sync.bannerDismissed) {
       const failed = state.sync.result.sources.filter(item => !item.ok)
       const keys = failed.map(item => item.key)
-      const github = keys.filter(key => key === 'openise' || key === 'sysu')
+      const github = keys.filter(key => key === 'openise' || key === 'sysu' || key === 'sysu-docs')
       const arxiv = keys.includes('arxiv') || keys.includes('arxiv-pkg')
       let text: string
-      if (github.length === 2 && !arxiv) {
-        text = '已更新破壁计划；GitHub 的 OpenISE、SYSU-Exam 这次没有连上，沿用上次的列表。'
+      if (github.length === 3 && !arxiv) {
+        text = '已更新破壁计划；GitHub 的 OpenISE、SYSU-Exam、SYSU-DOCS 这次没有连上，沿用上次的列表。'
       } else if (arxiv && !github.length) {
         text = '已更新 GitHub 资料；破壁计划这次没有连上，沿用上次的列表。'
       } else {
@@ -214,6 +248,15 @@ export function createMaterialsState(deps: MaterialsDeps) {
     }
     if (status.recovered) {
       return { tone: 'warn', kind: 'recovered', text: '本机资料索引损坏，已自动重置。请重新同步一次。' }
+    }
+    const pendingNewSource = status.sources.find(
+      item => item.key === 'sysu-docs' && !item.syncedAt && !item.count && !item.error,
+    )
+    if (status.state === 'ready' && !state.sync.running && !state.sync.bannerDismissed && pendingNewSource) {
+      return {
+        tone: 'info', kind: 'new-source',
+        text: '已新增资料网站 SYSU-DOCS，点击「更新索引」即可把新网站资料同步到本机。',
+      }
     }
     if (status.stale && !state.sync.running && status.syncedAt) {
       return {
@@ -297,7 +340,7 @@ export function createMaterialsState(deps: MaterialsDeps) {
     state.sync.errorCode = ''
     state.sync.phase = 'start'
     state.sync.done = 0
-    state.sync.total = 4
+    state.sync.total = 5
     state.sync.message = '正在连接资料来源…'
     state.sync.bannerDismissed = false
     try {
@@ -346,8 +389,8 @@ export function createMaterialsState(deps: MaterialsDeps) {
     }
   }
 
-  function rerankKey(result: MaterialSearchResult, items: MaterialHit[]): string {
-    return `${result.normalized}|${items.map(item => item.id).join(',')}`
+  function rerankKey(result: MaterialSearchResult, site: SiteKey, items: MaterialHit[]): string {
+    return `${result.normalized}|${site}|${items.map(item => item.id).join(',')}`
   }
 
   function rememberRerank(key: string, outcome: RerankOutcome) {
@@ -367,8 +410,14 @@ export function createMaterialsState(deps: MaterialsDeps) {
     state.rerank.status = 'done'
   }
 
-  async function maybeRerank(epoch: number) {
+  async function maybeRerank(epoch: number, site?: SiteKey | null) {
     const result = state.search.result
+    const targetSite = site ?? state.search.selectedSite
+    if (!targetSite) {
+      state.rerank.status = 'idle'
+      state.rerank.order = null
+      return
+    }
     if (!state.prefs.aiRerank) {
       state.rerank.status = 'off'
       state.rerank.order = null
@@ -382,12 +431,13 @@ export function createMaterialsState(deps: MaterialsDeps) {
       return
     }
     state.rerank.unavailableReason = ''
-    if (!deps.rerank || !result || result.results.length < 3) {
+    const bucket = siteBuckets.value.find(item => item.key === targetSite)
+    if (!deps.rerank || !result || !bucket || bucket.results.length < 3) {
       state.rerank.status = 'idle'
       return
     }
-    const items = result.results.slice(0, MATERIALS_LIMITS.rerankCandidates)
-    const key = rerankKey(result, items)
+    const items = bucket.results.slice(0, MATERIALS_LIMITS.rerankCandidates)
+    const key = rerankKey(result, targetSite, items)
     const cached = rerankCache.get(key)
     if (cached) {
       applyRerank(cached)
@@ -406,14 +456,34 @@ export function createMaterialsState(deps: MaterialsDeps) {
         intents: result.intents,
         items,
       }, controller.signal)
-      if (epoch !== state.search.epoch || controller.signal.aborted) return
+      if (epoch !== state.search.epoch || state.search.selectedSite !== targetSite || controller.signal.aborted) return
       rememberRerank(key, outcome)
       applyRerank(outcome)
     } catch {
-      if (epoch === state.search.epoch && !controller.signal.aborted) state.rerank.status = 'failed'
+      if (epoch === state.search.epoch && state.search.selectedSite === targetSite && !controller.signal.aborted) {
+        state.rerank.status = 'failed'
+      }
     } finally {
       if (rerankController === controller) rerankController = null
     }
+  }
+
+  function selectSite(site: SiteKey | null) {
+    if (state.search.selectedSite === site) return
+    abortRerank()
+    state.search.selectedSite = site
+    state.rerank.order = null
+    state.rerank.reasons = {}
+    state.rerank.model = ''
+    if (!site) {
+      state.rerank.status = 'idle'
+      return
+    }
+    if (state.search.result) void maybeRerank(state.search.epoch, site)
+  }
+
+  function toggleSite(site: SiteKey) {
+    selectSite(state.search.selectedSite === site ? null : site)
   }
 
   async function submit(value?: string) {
@@ -427,6 +497,7 @@ export function createMaterialsState(deps: MaterialsDeps) {
     state.search.rewritten = ''
     state.search.running = true
     state.search.error = ''
+    state.search.selectedSite = null
     state.rerank.order = null
     state.rerank.reasons = {}
     state.rerank.status = 'idle'
@@ -446,7 +517,6 @@ export function createMaterialsState(deps: MaterialsDeps) {
       state.search.result = result
       state.search.rewritten = result.query && result.query !== query ? result.query : ''
       remember(query)
-      void maybeRerank(epoch)
     } catch (error) {
       if (epoch !== state.search.epoch) return
       state.search.error = friendlyMaterialError(error)
@@ -488,6 +558,7 @@ export function createMaterialsState(deps: MaterialsDeps) {
     state.search.submitted = ''
     state.search.rewritten = ''
     state.search.result = null
+    state.search.selectedSite = null
     state.search.error = ''
     state.search.running = false
     state.search.staleAfterSync = false
@@ -532,7 +603,9 @@ export function createMaterialsState(deps: MaterialsDeps) {
       state.rerank.status = 'off'
       return
     }
-    if (state.search.result) void maybeRerank(state.search.epoch)
+    if (state.search.result && state.search.selectedSite) {
+      void maybeRerank(state.search.epoch, state.search.selectedSite)
+    }
   }
 
   function setPreferMirror(on: boolean) {
@@ -550,7 +623,9 @@ export function createMaterialsState(deps: MaterialsDeps) {
     if (availability.ok) {
       if (state.rerank.status === 'unavailable') state.rerank.status = 'idle'
       state.rerank.unavailableReason = ''
-      if (state.search.result && state.prefs.aiRerank) void maybeRerank(state.search.epoch)
+      if (state.search.result && state.search.selectedSite && state.prefs.aiRerank) {
+        void maybeRerank(state.search.epoch, state.search.selectedSite)
+      }
       return
     }
     state.rerank.unavailableReason = availability.reason
@@ -570,6 +645,8 @@ export function createMaterialsState(deps: MaterialsDeps) {
   return {
     state,
     view,
+    siteBuckets,
+    activeSite,
     displayed,
     banner,
     statusView,
@@ -579,6 +656,8 @@ export function createMaterialsState(deps: MaterialsDeps) {
     startSync,
     cancelSync,
     submit,
+    selectSite,
+    toggleSite,
     clearQuery,
     open,
     clearIndex,

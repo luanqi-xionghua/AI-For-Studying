@@ -205,29 +205,79 @@ test('materials state: 没有预设时不做重排', async () => {
   })
   await state.init()
   await state.submit('计算机网络 期末')
+  assert.equal(state.state.search.selectedSite, null)
+  assert.deepEqual(state.displayed.value, [])
+  state.selectSite('openise')
   assert.equal(rerankCalls, 0)
   assert.equal(state.state.rerank.status, 'unavailable')
   assert.equal(state.state.rerank.unavailableReason, 'no-preset')
   state.dispose()
 })
 
-test('materials state: 重排改变显示顺序并附理由', async () => {
+test('materials state: 搜完先陈列 4 个网址，点击哪个只显示该网址结果，重排按需生效并缓存', async () => {
+  let rerankCalls = 0
   const { state } = makeHarness({
     status: () => readyStatus(),
     rerankAvailable: () => ({ ok: true, reason: '' }),
-    rerank: async input => ({
-      order: [input.items[2].id, input.items[0].id, input.items[1].id],
-      reasons: { [input.items[2].id]: '2014 年真题，附答案' },
-      model: 'deepseek-flash',
-    }),
-    search: query => searchResult(query, [hit('a', 'A'), hit('b', 'B'), hit('c', 'C')]),
+    rerank: async input => {
+      rerankCalls += 1
+      return {
+        order: [input.items[2].id, input.items[0].id, input.items[1].id],
+        reasons: { [input.items[2].id]: '2014 年真题，附答案' },
+        model: 'deepseek-flash',
+      }
+    },
+    search: query => searchResult(query, [
+      hit('a', 'A'),
+      hit('b', 'B'),
+      hit('c', 'C'),
+      hit('s1', 'SYSU-Exam 真题', {
+        source: 'sysu',
+        links: [{ id: 's1', source: 'sysu', label: 'SYSU-Exam', host: 'github.com' }],
+      }),
+      hit('sd1', '线性代数网盘', {
+        source: 'sysu-docs',
+        url: 'https://pan.baidu.com/s/1abc?pwd=SYSU',
+        links: [{ id: 'sd1', source: 'sysu-docs', label: 'SYSU-DOCS', host: 'pan.baidu.com' }],
+      }),
+    ]),
   })
   await state.init()
   await state.submit('计算机网络 期末')
+  assert.equal(state.view.value, 'results')
+  assert.equal(state.siteBuckets.value.length, 4)
+  assert.equal(state.state.search.selectedSite, null)
+  assert.deepEqual(state.displayed.value, [])
+  assert.equal(rerankCalls, 0, '未点击具体网址前不触发 AI 重排')
+
+  // 点击 OpenISE：只显示 OpenISE 的 3 条并触发 AI 重排
+  state.selectSite('openise')
   await new Promise(resolve => setTimeout(resolve, 0))
   assert.equal(state.state.rerank.status, 'done')
+  assert.equal(rerankCalls, 1)
   assert.deepEqual(state.displayed.value.map(item => item.id), ['c', 'a', 'b'])
   assert.equal(state.state.rerank.reasons.c, '2014 年真题，附答案')
+
+  // 切换到 SYSU-Exam：只显示 SYSU-Exam 的 1 条，少于 3 条不触发重排
+  state.selectSite('sysu')
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.deepEqual(state.displayed.value.map(item => item.id), ['s1'])
+  assert.equal(rerankCalls, 1)
+
+  // 切换到 SYSU-DOCS：只显示 SYSU-DOCS 的 1 条
+  state.selectSite('sysu-docs')
+  assert.deepEqual(state.displayed.value.map(item => item.id), ['sd1'])
+
+  // 切回 OpenISE：直接命中重排缓存，不重复调 AI
+  state.selectSite('openise')
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(rerankCalls, 1)
+  assert.deepEqual(state.displayed.value.map(item => item.id), ['c', 'a', 'b'])
+
+  // 再次点击当前网站收起结果
+  state.toggleSite('openise')
+  assert.equal(state.state.search.selectedSite, null)
+  assert.deepEqual(state.displayed.value, [])
   state.dispose()
 })
 
@@ -240,6 +290,7 @@ test('materials state: 重排失败回落本地顺序', async () => {
   })
   await state.init()
   await state.submit('计算机网络 期末')
+  state.selectSite('openise')
   await new Promise(resolve => setTimeout(resolve, 0))
   assert.equal(state.state.rerank.status, 'failed')
   assert.deepEqual(state.displayed.value.map(item => item.id), ['a', 'b', 'c'])
@@ -256,9 +307,25 @@ test('materials state: 少于 3 条不重排', async () => {
   })
   await state.init()
   await state.submit('计算机网络')
+  state.selectSite('openise')
   await new Promise(resolve => setTimeout(resolve, 0))
   assert.equal(rerankCalls, 0)
   assert.equal(state.state.rerank.status, 'idle')
+  state.dispose()
+})
+
+test('materials state: 新增 SYSU-DOCS 未同步时显示温和提示横幅', async () => {
+  const { state } = makeHarness({
+    status: () => readyStatus({
+      sources: [
+        { key: 'openise', label: 'OpenISE', count: 100, syncedAt: Date.now(), error: '', warning: '' },
+        { key: 'sysu-docs', label: 'SYSU-DOCS', count: 0, syncedAt: 0, error: '', warning: '' },
+      ],
+    }),
+  })
+  await state.init()
+  assert.equal(state.banner.value?.kind, 'new-source')
+  assert.ok(state.banner.value?.text.includes('SYSU-DOCS'))
   state.dispose()
 })
 

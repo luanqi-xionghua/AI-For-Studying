@@ -1,4 +1,4 @@
-"""资料检索服务：缓存三个公开来源的目录，并在本机做检索。
+"""资料检索服务：缓存四个公开来源的目录，并在本机做检索。
 
 数据放在独立的 ``materials.sqlite3``：不进书库备份，也不影响
 ``library.sqlite3`` 的 schema 与 ``user_version``。索引是纯缓存，坏了就重建。
@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import re
 import sqlite3
@@ -14,20 +15,20 @@ import time
 import webbrowser
 from contextlib import contextmanager
 from pathlib import Path
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import quote, urljoin, urlsplit
 
 import aiohttp
 
 from .. import VERSION
 from . import material_index as core
 from .material_index import (GITHUB_REPOS, MaterialError, build_index, parse_query,
-                             records_from_arxiv, records_from_github_tree, search,
-                             validate_open_url)
+                             records_from_arxiv, records_from_baidu_xlsx,
+                             records_from_github_tree, search, validate_open_url)
 
 DB_NAME = "materials.sqlite3"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 USER_AGENT = "YueqianXingqiong-Materials/%s" % VERSION
-FETCH_HOSTS = frozenset({"api.github.com", "arxiv.jaison.ink"})
+FETCH_HOSTS = frozenset({"api.github.com", "raw.githubusercontent.com", "arxiv.jaison.ink"})
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=30, sock_connect=10, sock_read=20)
 SYNC_BUDGET_S = 180
 RETRY_BACKOFF_S = (1.0, 3.0)
@@ -42,23 +43,19 @@ MIN_SYNC_INTERVAL_MS = 60_000
 STALE_AFTER_MS = 7 * 24 * 3600 * 1000
 PROGRESS_THROTTLE_S = 0.15
 
-SOURCE_ORDER = ("openise", "sysu", "arxiv", "arxiv-pkg")
+SOURCE_ORDER = ("openise", "sysu", "arxiv", "arxiv-pkg", "sysu-docs")
 
-ID_PATTERN = re.compile(r"^(?:oi|sy):d?[0-9a-f]{15,16}$|^ax[mp]:\d{1,10}$")
+ID_PATTERN = re.compile(
+    r"^(?:oi|sy|sd):d?[0-9a-f]{15,16}$|^sdp:[0-9a-f]{15}$|^ax[mp]:\d{1,10}$"
+)
 
 COLUMNS = ("id", "source", "title", "course", "category", "path", "file_name",
            "ext", "size", "count", "year", "url", "remote_updated", "fetched_at")
 
-DDL = """
-PRAGMA journal_mode=WAL;
-PRAGMA synchronous=NORMAL;
-CREATE TABLE IF NOT EXISTS sync_meta(
-  key   TEXT PRIMARY KEY CHECK (length(key) BETWEEN 1 AND 64),
-  value TEXT NOT NULL    CHECK (length(value) <= 4096)
-);
-CREATE TABLE IF NOT EXISTS items(
+ITEMS_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS {table}(
   id             TEXT PRIMARY KEY CHECK (length(id) BETWEEN 4 AND 24),
-  source         TEXT NOT NULL CHECK (source IN ('openise','sysu','arxiv','arxiv-pkg')),
+  source         TEXT NOT NULL CHECK (source IN ('openise','sysu','arxiv','arxiv-pkg','sysu-docs')),
   title          TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
   course         TEXT NOT NULL DEFAULT '' CHECK (length(course) <= 60),
   category       TEXT NOT NULL DEFAULT '' CHECK (length(category) <= 120),
@@ -68,12 +65,26 @@ CREATE TABLE IF NOT EXISTS items(
   size           INTEGER NOT NULL DEFAULT 0 CHECK (size >= 0),
   count          INTEGER NOT NULL DEFAULT 1 CHECK (count >= 1),
   year           INTEGER CHECK (year IS NULL OR year BETWEEN 1950 AND 2100),
-  url            TEXT NOT NULL CHECK (url LIKE 'https://github.com/%' OR url LIKE 'https://arxiv.jaison.ink/%'),
+  url            TEXT NOT NULL CHECK (
+    url LIKE 'https://github.com/%'
+    OR url LIKE 'https://arxiv.jaison.ink/%'
+    OR url LIKE 'https://pan.baidu.com/%'
+  ),
   remote_updated TEXT NOT NULL DEFAULT '',
   fetched_at     INTEGER NOT NULL
 ) WITHOUT ROWID;
+"""
+
+DDL = """
+PRAGMA journal_mode=WAL;
+PRAGMA synchronous=NORMAL;
+CREATE TABLE IF NOT EXISTS sync_meta(
+  key   TEXT PRIMARY KEY CHECK (length(key) BETWEEN 1 AND 64),
+  value TEXT NOT NULL    CHECK (length(value) <= 4096)
+);
+""" + ITEMS_TABLE_SQL.format(table="items") + """
 CREATE INDEX IF NOT EXISTS items_by_source ON items(source);
-PRAGMA user_version=1;
+PRAGMA user_version=2;
 """
 
 INSERT_ITEMS = "INSERT INTO items(%s) VALUES (%s)" % (
@@ -131,7 +142,7 @@ class Materials:
                         cx.executescript(DDL)
                         cx.commit()
                         return
-                    if version != SCHEMA_VERSION:
+                    if version not in (1, SCHEMA_VERSION):
                         raise sqlite3.DatabaseError("版本不符")
                     if cx.execute("PRAGMA quick_check").fetchone()[0] != "ok":
                         raise sqlite3.DatabaseError("quick_check")
@@ -142,8 +153,23 @@ class Materials:
                         "SELECT name FROM sqlite_master WHERE type='table'")}
                     if not {"items", "sync_meta"} <= tables:
                         raise sqlite3.DatabaseError("缺表")
+                    if version == 1:
+                        self._migrate_v1_to_v2(cx)
             except (sqlite3.DatabaseError, OSError):
                 self._reset_db()
+
+    def _migrate_v1_to_v2(self, cx):
+        """无损扩展 items 的 source / url CHECK 约束，不触发损坏重置。"""
+        cols = ",".join(COLUMNS)
+        cx.execute("BEGIN IMMEDIATE")
+        cx.execute("DROP TABLE IF EXISTS items_v2")
+        cx.execute(ITEMS_TABLE_SQL.format(table="items_v2"))
+        cx.execute("INSERT INTO items_v2(%s) SELECT %s FROM items" % (cols, cols))
+        cx.execute("DROP TABLE items")
+        cx.execute("ALTER TABLE items_v2 RENAME TO items")
+        cx.execute("CREATE INDEX IF NOT EXISTS items_by_source ON items(source)")
+        cx.execute("PRAGMA user_version=2")
+        cx.commit()
 
     def _reset_db(self):
         """把坏库改名留档，然后建一个空库。"""
@@ -302,7 +328,7 @@ class Materials:
         if last and now() - last < MIN_SYNC_INTERVAL_MS:
             raise MaterialError("MAT_TOO_SOON")
 
-        state = {"done": 0, "total": 4, "pages": {}}
+        state = {"done": 0, "total": 5, "pages": {}}
         started = now()
         self.task = asyncio.current_task()
         self._write_meta({"last_attempt_at": started})
@@ -372,7 +398,35 @@ class Materials:
             self._fetch_github("sysu", channel, state),
             self._fetch_arxiv("material", channel, state, semaphore),
             self._fetch_arxiv("package", channel, state, semaphore),
+            self._fetch_github("sysu-docs", channel, state),
         ))
+
+    async def _fetch_github_blob_bytes(self, repo, branch, path, sha, extra):
+        encoded = "/".join(quote(seg, safe="") for seg in path.split("/"))
+        raw_url = "https://raw.githubusercontent.com/%s/%s/%s" % (repo, branch, encoded)
+        raw_err = None
+        if self.client is not None or "_get_bytes" in self.__dict__:
+            try:
+                status, data, _headers = await self._get_bytes(raw_url, limit=MAX_PAGE_BYTES)
+                if status == 200 and data:
+                    return data
+            except MaterialError as exc:
+                raw_err = exc
+        if sha:
+            blob_url = "https://api.github.com/repos/%s/git/blobs/%s" % (repo, sha)
+            status, blob_data, _headers = await self._get_json(
+                blob_url, limit=MAX_PAGE_BYTES * 2, extra=extra)
+            if (status == 200 and isinstance(blob_data, dict)
+                    and blob_data.get("encoding") == "base64"
+                    and isinstance(blob_data.get("content"), str)):
+                try:
+                    return base64.b64decode(blob_data["content"])
+                except ValueError:
+                    raise MaterialError("MAT_UPSTREAM", "blob base64 无效")
+            raise MaterialError("MAT_UPSTREAM", "blob 结构")
+        if raw_err is not None:
+            raise raw_err
+        raise MaterialError("MAT_UPSTREAM", "缺少 blob sha")
 
     async def _fetch_github(self, key, channel, state):
         repo, branch = GITHUB_REPOS[key]
@@ -410,12 +464,39 @@ class Materials:
             tree = data.get("tree") if isinstance(data, dict) else None
             if not isinstance(tree, list):
                 raise MaterialError("MAT_UPSTREAM", "tree 结构")
+            skip_paths = set()
+            extra_records = []
+            warnings = []
+            if key == "sysu-docs":
+                xlsx_prefix = core.SYSU_DOCS_XLSX_DIR + "/"
+                xlsx_nodes = [
+                    node for node in tree
+                    if isinstance(node, dict) and node.get("type") == "blob"
+                    and isinstance(node.get("path"), str)
+                    and node["path"].startswith(xlsx_prefix)
+                    and node["path"].lower().endswith(".xlsx")
+                ]
+                for node in xlsx_nodes:
+                    xlsx_path = node["path"]
+                    try:
+                        raw_bytes = await self._fetch_github_blob_bytes(
+                            repo, branch, xlsx_path, node.get("sha") or "", extra)
+                        pan_records, _ = await asyncio.to_thread(
+                            records_from_baidu_xlsx, raw_bytes, now(), source=key)
+                        extra_records.extend(pan_records)
+                        skip_paths.add(xlsx_path)
+                    except MaterialError:
+                        warnings.append("部分百度网盘索引表暂时未读取到")
             records, stats = await asyncio.to_thread(
-                records_from_github_tree, key, repo, branch, tree, now())
+                records_from_github_tree, key, repo, branch, tree, now(),
+                skip_paths=skip_paths)
+            records.extend(extra_records)
             if len(records) > MAX_RECORDS_PER_SOURCE:
                 raise MaterialError("MAT_TOO_LARGE")
             if data.get("truncated"):
-                result["warning"] = "目录过大，GitHub 只返回了一部分"
+                warnings.append("目录过大，GitHub 只返回了一部分")
+            if warnings:
+                result["warning"] = "；".join(dict.fromkeys(warnings))
             result.update(ok=True, records=records, etag=headers.get("ETag") or "",
                           branch=branch, treeSha=data.get("sha") or "")
             await self._emit_progress(channel, state, "fetch", "已读取 %s 文件目录" % label,
@@ -508,6 +589,62 @@ class Materials:
         if (parts.scheme != "https" or parts.hostname not in FETCH_HOSTS
                 or parts.username or parts.password or port not in (None, 443)):
             raise MaterialError("MAT_UPSTREAM")
+
+    async def _get_bytes(self, url, *, limit, extra=None):
+        headers = {"User-Agent": USER_AGENT}
+        headers.update(extra or {})
+        for attempt in range(len(RETRY_BACKOFF_S) + 1):
+            try:
+                return await self._request_bytes(url, headers, limit)
+            except MaterialError as exc:
+                retryable = exc.code in ("MAT_NETWORK", "MAT_TIMEOUT") or (
+                    exc.code == "MAT_UPSTREAM" and ("HTTP 5" in str(exc)
+                                                    or "重定向" in str(exc)))
+                if not retryable or attempt >= len(RETRY_BACKOFF_S):
+                    raise
+                await asyncio.sleep(RETRY_BACKOFF_S[attempt])
+        raise MaterialError("MAT_NETWORK")
+
+    async def _request_bytes(self, url, headers, limit):
+        target = url
+        for _hop in range(4):
+            self._check_fetch_url(target)
+            try:
+                async with self.client.get(
+                        target, allow_redirects=False, timeout=REQUEST_TIMEOUT,
+                        headers=headers) as response:
+                    status = response.status
+                    if status in (301, 302, 303, 307, 308):
+                        target = urljoin(target, response.headers.get("Location") or "")
+                        continue
+                    if status == 304:
+                        return 304, None, dict(response.headers)
+                    if status == 200:
+                        chunks = []
+                        size = 0
+                        async for chunk in response.content.iter_chunked(65536):
+                            size += len(chunk)
+                            if size > limit:
+                                raise MaterialError("MAT_TOO_LARGE")
+                            chunks.append(chunk)
+                        return 200, b"".join(chunks), dict(response.headers)
+                    if status in (403, 429):
+                        remaining = response.headers.get("X-RateLimit-Remaining")
+                        if remaining == "0" or status == 429:
+                            detail = ""
+                            reset = response.headers.get("X-RateLimit-Reset")
+                            if reset and reset.isdigit():
+                                minutes = max(1, int(
+                                    (int(reset) * 1000 - now()) / 60000 + 0.999))
+                                detail = "约 %d 分钟后再试" % minutes
+                            raise MaterialError("MAT_RATE_LIMIT", detail)
+                    raise MaterialError("MAT_UPSTREAM", "HTTP %d" % status)
+            except (aiohttp.ClientConnectionError, aiohttp.ClientPayloadError,
+                    aiohttp.ClientError):
+                raise MaterialError("MAT_NETWORK")
+            except (asyncio.TimeoutError, TimeoutError):
+                raise MaterialError("MAT_TIMEOUT")
+        raise MaterialError("MAT_UPSTREAM", "重定向次数过多")
 
     async def _get_json(self, url, *, limit, etag=None, extra=None):
         headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}

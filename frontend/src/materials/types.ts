@@ -1,6 +1,7 @@
 /** 资料检索的前端契约：类型、常量、错误文案映射。纯类型和纯函数，不 import 任何东西。 */
 
-export type SourceKey = 'openise' | 'sysu' | 'arxiv' | 'arxiv-pkg'
+export type SourceKey = 'openise' | 'sysu' | 'arxiv' | 'arxiv-pkg' | 'sysu-docs'
+export type SiteKey = 'openise' | 'sysu' | 'arxiv' | 'sysu-docs'
 export type IntentKey = 'exam' | 'answer' | 'notes' | 'slides' | 'report'
 export type SyncPhase = 'start' | 'fetch' | 'store' | 'index' | 'done'
 
@@ -24,7 +25,7 @@ export type MaterialSyncResult = {
   syncedAt: number; tookMs: number; sources: MaterialSyncSource[]
 }
 export type MaterialLink = {
-  id: string; source: SourceKey; label: string; host: 'github.com' | 'arxiv.jaison.ink'
+  id: string; source: SourceKey; label: string; host: 'github.com' | 'arxiv.jaison.ink' | 'pan.baidu.com'
 }
 export type MaterialHit = {
   id: string; title: string; course: string; courseKey: string; category: string
@@ -32,6 +33,10 @@ export type MaterialHit = {
   source: SourceKey; url: string; links: MaterialLink[]
   owned: { docId: string; name: string; match: 'name' | 'size' } | null
   score: number; coverage: number; intents: IntentKey[]
+}
+export type MaterialSiteBucket = {
+  key: SiteKey; label: string; url: string; host: string; description: string
+  total: number; results: MaterialHit[]
 }
 export type LibraryHit = {
   docId: string; name: string; kind: 'pdf' | 'markdown' | 'word'
@@ -42,6 +47,7 @@ export type MaterialSearchResult = {
   reason: '' | 'no-match' | 'low-coverage' | 'empty-index'
   courses: { text: string; key: string }[]; intents: IntentKey[]; content: string[]
   library: LibraryHit[]; results: MaterialHit[]; total: number
+  sites?: MaterialSiteBucket[]
   tookMs: number; indexSyncedAt: number
   hints: ('intent-only' | 'stale' | 'partial')[]
 }
@@ -66,7 +72,60 @@ export const INTENT_LABELS: Record<IntentKey, string> = {
 }
 
 export const SOURCE_LABELS: Record<SourceKey, string> = {
-  openise: 'OpenISE', sysu: 'SYSU-Exam', arxiv: '破壁计划', 'arxiv-pkg': '破壁计划 · 课程包',
+  openise: 'OpenISE',
+  sysu: 'SYSU-Exam',
+  arxiv: '破壁计划',
+  'arxiv-pkg': '破壁计划 · 课程包',
+  'sysu-docs': 'SYSU-DOCS',
+}
+
+export const SITE_ORDER: readonly SiteKey[] = ['openise', 'sysu', 'arxiv', 'sysu-docs']
+
+export const SITE_META: Record<SiteKey, {
+  key: SiteKey
+  label: string
+  url: string
+  shortUrl: string
+  host: string
+  description: string
+  sources: readonly SourceKey[]
+}> = {
+  openise: {
+    key: 'openise',
+    label: 'OpenISE',
+    url: 'https://github.com/changyicheng1234/OpenISE',
+    shortUrl: 'github.com/changyicheng1234/OpenISE',
+    host: 'github.com',
+    description: '中大智能工程学院课程资料',
+    sources: ['openise'],
+  },
+  sysu: {
+    key: 'sysu',
+    label: 'SYSU-Exam',
+    url: 'https://github.com/sysuexam/SYSU-Exam',
+    shortUrl: 'github.com/sysuexam/SYSU-Exam',
+    host: 'github.com',
+    description: '中大历年期末试卷',
+    sources: ['sysu'],
+  },
+  arxiv: {
+    key: 'arxiv',
+    label: '破壁计划',
+    url: 'https://arxiv.jaison.ink',
+    shortUrl: 'arxiv.jaison.ink',
+    host: 'arxiv.jaison.ink',
+    description: '中大资料共享社区',
+    sources: ['arxiv', 'arxiv-pkg'],
+  },
+  'sysu-docs': {
+    key: 'sysu-docs',
+    label: 'SYSU-DOCS',
+    url: 'https://github.com/luanqi-xionghua/AI-For-Studying-resourse-index',
+    shortUrl: 'github.com/luanqi-xionghua/AI-For-Studying-resourse-index',
+    host: 'github.com',
+    description: '网上打印店 PDF 与中大课程网盘索引',
+    sources: ['sysu-docs'],
+  },
 }
 
 /** 本机 RPC 的接口形状；放在这里是为了让 state.ts 不必 import client.ts。 */

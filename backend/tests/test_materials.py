@@ -1,12 +1,16 @@
 """资料检索：用假响应覆盖同步、过滤、去重、检索、闸门、白名单与容错。"""
 
 import asyncio
+import base64
+import io
 import sqlite3
 import tempfile
 import time
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
+from xml.sax.saxutils import escape as xml_escape
 
 from aiohttp import ClientSession
 
@@ -78,6 +82,69 @@ ARXIV_PACKAGES = {
 }
 
 
+SYSU_DOCS_TREE = {
+    "sha": "tree-sysu-docs",
+    "truncated": False,
+    "tree": [
+        {"path": "README.md", "type": "blob", "size": 609},
+        {"path": "SYSU-DOCS-Kang/高等数学/中山大学高数上刷题宝典完整版（26.9.21）.pdf",
+         "type": "blob", "size": 6834476},
+        {"path": "SYSU-DOCS-Kang/线性代数/中山大学线性代数期末真题及详解.pdf",
+         "type": "blob", "size": 10402866},
+        {"path": "SYSU-DOCS-Kang/说明.txt", "type": "blob", "size": 1253},
+        {"path": "SYSU-DOCS-Kang/文件清单.csv", "type": "blob", "size": 10209},
+        {"path": "SYSU-DOCS-Original/SYSU-DOCS.xlsx", "type": "blob",
+         "size": 11807, "sha": "xlsx-sha-1"},
+    ],
+}
+
+
+def make_test_xlsx(rows):
+    """构造最小合规 .xlsx 二进制，用于验证纯标准库解析器。"""
+    shared = []
+    shared_idx = {}
+
+    def intern(text):
+        if text not in shared_idx:
+            shared_idx[text] = len(shared)
+            shared.append(text)
+        return shared_idx[text]
+
+    row_xml = []
+    for r_idx, (col_a, col_b) in enumerate(rows, start=1):
+        ia = intern(col_a)
+        ib = intern(col_b)
+        row_xml.append(
+            f'<row r="{r_idx}">'
+            f'<c r="A{r_idx}" t="s"><v>{ia}</v></c>'
+            f'<c r="B{r_idx}" t="s"><v>{ib}</v></c>'
+            f"</row>"
+        )
+    ss_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        + "".join(f"<si><t>{xml_escape(text)}</t></si>" for text in shared)
+        + "</sst>"
+    )
+    sheet_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        "<sheetData>" + "".join(row_xml) + "</sheetData></worksheet>"
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("xl/sharedStrings.xml", ss_xml.encode("utf-8"))
+        zf.writestr("xl/worksheets/sheet1.xml", sheet_xml.encode("utf-8"))
+    return buf.getvalue()
+
+
+SYSU_DOCS_XLSX_BYTES = make_test_xlsx([
+    ("线性代数", "通过网盘分享的文件：线性代数\n链接: https://pan.baidu.com/s/1e6eTcvR8s9n80zyLFf95BA?pwd=SYSU 提取码: SYSU"),
+    ("中国近现代史纲要", "通过网盘分享的文件：史纲\n链接: https://pan.baidu.com/s/1To27aE5hP9vSuPOvr5U7HQ 提取码: SYSU"),
+    ("非法域名测试", "链接: https://evil.example/s/1234567890 提取码: ABCD"),
+])
+
+
 class FakeLibrary:
     def __init__(self, root, documents=None):
         self.root = root
@@ -97,6 +164,13 @@ def make_fakes(routes=None):
             return routes.get("openise", (200, OPENISE_TREE, {"ETag": 'W/"oi"'}))
         if "SYSU-Exam/git/trees" in url:
             return routes.get("sysu", (200, SYSU_TREE, {"ETag": 'W/"sy"'}))
+        if "AI-For-Studying-resourse-index/git/trees" in url:
+            return routes.get("sysu-docs", (200, SYSU_DOCS_TREE, {"ETag": 'W/"sd"'}))
+        if "AI-For-Studying-resourse-index/git/blobs/xlsx-sha-1" in url:
+            return routes.get("sysu-docs-xlsx", (200, {
+                "encoding": "base64",
+                "content": base64.b64encode(SYSU_DOCS_XLSX_BYTES).decode("ascii"),
+            }, {}))
         if "/api/materials" in url:
             page = int(url.split("page=")[1].split("&")[0])
             return routes.get("arxiv", (200, ARXIV_PAGES[page], {}))
@@ -164,10 +238,10 @@ class MaterialsTests(unittest.IsolatedAsyncioTestCase):
         result = await self.sync()
         self.assertTrue(result["ok"])
         self.assertFalse(result["partial"])
-        self.assertEqual(result["raw"], 9)
-        self.assertEqual(result["total"], 7)
+        self.assertEqual(result["raw"], 13)
+        self.assertEqual(result["total"], 11)
         counts = {item["key"]: item["count"] for item in result["sources"]}
-        self.assertEqual(counts, {"openise": 3, "sysu": 2, "arxiv": 3, "arxiv-pkg": 1})
+        self.assertEqual(counts, {"openise": 3, "sysu": 2, "arxiv": 3, "arxiv-pkg": 1, "sysu-docs": 4})
         phases = [event["phase"] for event in [c.args[1] for c in self.emit.await_args_list]]
         self.assertEqual(phases[0], "start")
         self.assertEqual(phases[-1], "done")
@@ -180,6 +254,9 @@ class MaterialsTests(unittest.IsolatedAsyncioTestCase):
             titles = {row[0] for row in cx.execute("SELECT title FROM items")}
         self.assertNotIn("main", titles)
         self.assertNotIn("README", titles)
+        self.assertNotIn("说明", titles)
+        self.assertNotIn("SYSU-DOCS", titles)
+        self.assertNotIn("非法域名测试（百度网盘资料）", titles)
         self.assertNotIn("zounty-unauth-material", titles)
         self.assertNotIn("zuno_../../../zountyWriteProbe_3", titles)
         with self.service._db() as cx:
@@ -187,6 +264,59 @@ class MaterialsTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(row)
         self.assertEqual(row["count"], 3)
         self.assertTrue(row["url"].startswith("https://github.com/sysuexam/SYSU-Exam/tree/master/"))
+
+    async def test_sysu_docs_pdf_and_baidu_xlsx_indexing(self):
+        await self.sync()
+        math_res = self.service.material_search("高数 刷题")
+        self.assertTrue(math_res["found"])
+        sd_bucket = next(site for site in math_res["sites"] if site["key"] == "sysu-docs")
+        self.assertEqual(sd_bucket["total"], 1)
+        pdf_hit = sd_bucket["results"][0]
+        self.assertEqual(pdf_hit["course"], "高等数学")
+        self.assertEqual(pdf_hit["category"], "网上打印店资料")
+        self.assertTrue(pdf_hit["url"].startswith(
+            "https://github.com/luanqi-xionghua/AI-For-Studying-resourse-index/blob/main/"))
+        self.assertEqual(pdf_hit["links"][0]["host"], "github.com")
+
+        hist_res = self.service.material_search("史纲")
+        self.assertTrue(hist_res["found"])
+        sd_hist = next(site for site in hist_res["sites"] if site["key"] == "sysu-docs")
+        self.assertEqual(sd_hist["total"], 1)
+        pan_hit = sd_hist["results"][0]
+        self.assertEqual(pan_hit["ext"], "pan")
+        self.assertEqual(pan_hit["format"], "网盘")
+        self.assertIn("提取码 SYSU", pan_hit["category"])
+        self.assertEqual(pan_hit["url"], "https://pan.baidu.com/s/1To27aE5hP9vSuPOvr5U7HQ?pwd=SYSU")
+        self.assertEqual(pan_hit["links"][0]["host"], "pan.baidu.com")
+
+        with patch("backend.services.materials.webbrowser.open", return_value=True) as opened:
+            open_res = self.service.material_open(pan_hit["id"])
+        self.assertEqual(open_res, {"opened": True, "host": "pan.baidu.com"})
+        opened.assert_called_once_with("https://pan.baidu.com/s/1To27aE5hP9vSuPOvr5U7HQ?pwd=SYSU")
+
+    async def test_search_buckets_by_four_sites_independently(self):
+        await self.sync()
+        result = self.service.material_search("2014 计算机网络 A卷 答案")
+        self.assertEqual([site["key"] for site in result["sites"]],
+                         ["openise", "sysu", "arxiv", "sysu-docs"])
+        by_key = {site["key"]: site for site in result["sites"]}
+        # 同一份跨站文件在各自站点的桶里都应出现，且主链接和 links 只归属该站点
+        for key, expected_host in (("openise", "github.com"), ("sysu", "github.com"),
+                                   ("arxiv", "arxiv.jaison.ink")):
+            self.assertEqual(by_key[key]["total"], 1, key)
+            hit = by_key[key]["results"][0]
+            self.assertEqual(hit["title"], "期末考试答案-2014计算机网络A")
+            self.assertEqual(len(hit["links"]), 1)
+            self.assertEqual(hit["links"][0]["source"], key)
+            self.assertEqual(hit["links"][0]["host"], expected_host)
+        self.assertEqual(by_key["sysu-docs"]["total"], 0)
+        self.assertEqual(by_key["sysu-docs"]["results"], [])
+
+        linear = self.service.material_search("线性代数")
+        linear_by_key = {site["key"]: site for site in linear["sites"]}
+        self.assertEqual(linear_by_key["openise"]["total"], 1)
+        self.assertEqual(linear_by_key["sysu-docs"]["total"], 2)
+        self.assertEqual({hit["ext"] for hit in linear_by_key["sysu-docs"]["results"]}, {"pdf", "pan"})
 
     async def test_merge_and_mirror(self):
         await self.sync()
@@ -313,7 +443,9 @@ class MaterialsTests(unittest.IsolatedAsyncioTestCase):
         async def cached(url, *, limit, etag=None, extra=None):
             second_calls.append((url, etag))
             if "git/trees" in url:
-                self.assertEqual(etag, 'W/"oi"' if "OpenISE" in url else 'W/"sy"')
+                expected = ('W/"oi"' if "OpenISE" in url
+                            else ('W/"sy"' if "SYSU-Exam" in url else 'W/"sd"'))
+                self.assertEqual(etag, expected)
                 return 304, None, {}
             return await self.fake_get(url, limit=limit, etag=etag, extra=extra)
 
@@ -429,6 +561,63 @@ class MaterialsTests(unittest.IsolatedAsyncioTestCase):
         service = Materials(None, FakeLibrary(other), other, self.emit)
         self.assertEqual(service.material_status()["state"], "empty")
 
+    async def test_v1_to_v2_migration_preserves_rows_without_recovery(self):
+        other = self.root / "v1db"
+        other.mkdir()
+        db_path = other / "materials.sqlite3"
+        cx = sqlite3.connect(str(db_path))
+        cx.executescript("""
+            CREATE TABLE sync_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE items(
+              id TEXT PRIMARY KEY CHECK (length(id) BETWEEN 4 AND 24),
+              source TEXT NOT NULL CHECK (source IN ('openise','sysu','arxiv','arxiv-pkg')),
+              title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
+              course TEXT NOT NULL DEFAULT '',
+              category TEXT NOT NULL DEFAULT '',
+              path TEXT NOT NULL DEFAULT '',
+              file_name TEXT NOT NULL DEFAULT '',
+              ext TEXT NOT NULL DEFAULT '',
+              size INTEGER NOT NULL DEFAULT 0,
+              count INTEGER NOT NULL DEFAULT 1,
+              year INTEGER,
+              url TEXT NOT NULL CHECK (url LIKE 'https://github.com/%' OR url LIKE 'https://arxiv.jaison.ink/%'),
+              remote_updated TEXT NOT NULL DEFAULT '',
+              fetched_at INTEGER NOT NULL
+            ) WITHOUT ROWID;
+            INSERT INTO items(id,source,title,course,file_name,ext,size,url,fetched_at)
+              VALUES('oi:1234567890abcdef','openise','旧版高数真题','高等数学','旧版高数真题.pdf','pdf',4096,
+                     'https://github.com/changyicheng1234/OpenISE/blob/main/a.pdf',1000);
+            INSERT INTO sync_meta(key,value) VALUES('index_total','1'),('last_success_at','1000');
+            PRAGMA user_version=1;
+        """)
+        cx.commit()
+        cx.close()
+
+        service = self.make(other)
+        status = service.material_status()
+        self.assertEqual(status["state"], "ready")
+        self.assertEqual(status["total"], 1)
+        self.assertFalse(status["recovered"])
+        self.assertFalse(Path(str(db_path) + ".corrupt").exists())
+        with service._db() as cx:
+            self.assertEqual(cx.execute("PRAGMA user_version").fetchone()[0], 2)
+            # 升级后允许写入 sysu-docs 和 pan.baidu.com 记录
+            cx.execute(
+                "INSERT INTO items(id,source,title,url,fetched_at) "
+                "VALUES('sdp:1234567890abcde','sysu-docs','线代网盘','https://pan.baidu.com/s/1e6eTcvR8s9n80zyLFf95BA?pwd=SYSU',2)"
+            )
+            cx.commit()
+
+    async def test_raw_bytes_redirect_outside_whitelist_is_rejected(self):
+        client = FakeClient([FakeResponse(302, {"Location": "https://evil.example/x.xlsx"})])
+        with patch.object(self.service, "client", client), \
+                patch("backend.services.materials.asyncio.sleep", new=AsyncMock()):
+            with self.assertRaises(core.MaterialError) as caught:
+                await self.service._request_bytes(
+                    "https://raw.githubusercontent.com/luanqi-xionghua/AI-For-Studying-resourse-index/main/a.xlsx",
+                    {}, 1024)
+        self.assertEqual(caught.exception.code, "MAT_UPSTREAM")
+
 
 if __name__ == "__main__":
     unittest.main()
@@ -459,7 +648,7 @@ class MaterialsServiceTests(unittest.IsolatedAsyncioTestCase):
             status, body = await self.call("material_status")
         self.assertEqual(status, 200)
         self.assertEqual(body["state"], "empty")
-        self.assertEqual(len(body["sources"]), 4)
+        self.assertEqual(len(body["sources"]), 5)
         request.assert_not_awaited()
 
     async def test_unknown_id_returns_fixed_error(self):

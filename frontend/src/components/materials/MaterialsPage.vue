@@ -4,7 +4,8 @@ import AppIcon from '../ui/AppIcon.vue'
 import ConfirmDialog from '../ui/ConfirmDialog.vue'
 import MaterialResultRow from './MaterialResultRow.vue'
 import { materials } from '../../materials/index.ts'
-import type { MaterialLink } from '../../materials/types.ts'
+import { SITE_META } from '../../materials/types.ts'
+import type { MaterialLink, MaterialSiteBucket, SiteKey } from '../../materials/types.ts'
 import { relativeTime } from '../../memory/prompts.ts'
 
 const props = defineProps<{ settingsVersion: number; initialQuery?: string }>()
@@ -76,14 +77,31 @@ const statusLine = computed(() => {
 })
 
 const result = computed(() => state.search.result)
+const siteBuckets = materials.siteBuckets
+const activeSite = materials.activeSite
 
-const countLabel = computed(() => {
-  const current = result.value
-  if (!current) return ''
-  return current.total > current.results.length
-    ? `共 ${current.total} 条，显示前 ${current.results.length} 条`
-    : `共 ${current.total} 条`
+const activeCountLabel = computed(() => {
+  const bucket = activeSite.value
+  if (!bucket) return ''
+  return bucket.total > bucket.results.length
+    ? `共 ${bucket.total} 条，显示前 ${bucket.results.length} 条`
+    : `共 ${bucket.total} 条`
 })
+
+function shortSiteUrl(bucket: MaterialSiteBucket): string {
+  return bucket.url.replace(/^https?:\/\//, '')
+}
+
+function isSiteUnsynced(siteKey: SiteKey): boolean {
+  const sources = SITE_META[siteKey]?.sources ?? []
+  if (!sources.length) return false
+  const list = status.value.sources
+  if (!list.length) return false
+  return sources.every(key => {
+    const found = list.find(item => item.key === key)
+    return Boolean(found && !found.syncedAt && !found.count)
+  })
+}
 
 const canCancel = computed(() => state.sync.running && !state.sync.cancelling && !state.sync.committing)
 
@@ -183,7 +201,7 @@ function onToggleAi(event: Event) {
       <h1>资料检索</h1>
       <div class="materials-head-info">
         <p class="page-note">
-          输入课程或关键词，从 OpenISE、SYSU-Exam 和破壁计划的公开资料里找试卷、答案、笔记和课件。结果只给链接，点开用系统浏览器查看。
+          输入课程或关键词，从 OpenISE、SYSU-Exam、破壁计划和 SYSU-DOCS 的公开资料里找试卷、答案、笔记和课件。结果只给链接，点开用系统浏览器查看。
         </p>
         <p class="materials-status" role="status">{{ statusLine }}</p>
       </div>
@@ -224,7 +242,7 @@ function onToggleAi(event: Event) {
         <button v-if="banner.kind === 'progress' && canCancel" type="button" class="banner-button" @click="materials.cancelSync()">
           取消
         </button>
-        <button v-if="banner.kind === 'stale' || banner.kind === 'recovered'" type="button" class="banner-button" @click="materials.startSync()">
+        <button v-if="banner.kind === 'stale' || banner.kind === 'recovered' || banner.kind === 'new-source'" type="button" class="banner-button" @click="materials.startSync()">
           {{ banner.kind === 'recovered' ? '同步资料索引' : '更新索引' }}
         </button>
         <button v-if="banner.kind === 'failed' || banner.kind === 'partial'" type="button" class="banner-button" @click="materials.startSync()">
@@ -256,11 +274,12 @@ function onToggleAi(event: Event) {
 
       <section v-else-if="view === 'unsynced'" class="materials-empty page-card">
         <h2>先同步一次资料索引</h2>
-        <p>第一次使用需要从三个公开来源读取资料目录（约 2 MB 的列表，不下载任何文件），之后搜索在本机完成，离线也能用。</p>
+        <p>第一次使用需要从四个公开来源读取资料目录（约 2 MB 的列表，不下载任何文件），之后搜索在本机完成，离线也能用。</p>
         <ul class="materials-sources-list">
           <li>GitHub · OpenISE（中大智能工程学院课程资料）</li>
           <li>GitHub · SYSU-Exam（中大历年期末试卷）</li>
           <li>arxiv.jaison.ink · 破壁计划（中大资料共享社区）</li>
+          <li>GitHub · SYSU-DOCS（网上打印店 PDF 与中大课程网盘索引）</li>
         </ul>
         <button type="button" class="primary-button" @click="materials.startSync()">同步资料索引</button>
         <p class="materials-note">只读取公开的文件列表，不会上传你的文档、书名或搜索词。</p>
@@ -352,26 +371,68 @@ function onToggleAi(event: Event) {
           </ul>
         </section>
 
-        <section v-if="result && result.results.length" class="materials-group">
+        <section v-if="siteBuckets.length" class="materials-group materials-sites-section">
+          <header class="materials-sites-head">
+            <div class="materials-sites-title">
+              <h2>网络资料网站<span>点击任意网址，只显示该网站搜索到的资料</span></h2>
+            </div>
+            <div class="materials-sites-tools">
+              <button v-if="activeSite" type="button" class="link-button" @click="materials.selectSite(null)">
+                收起结果
+              </button>
+              <label class="materials-toggle">
+                <input type="checkbox" role="switch" :checked="state.prefs.aiRerank"
+                       @change="onToggleAi">
+                <span data-tip="让模型先把查询改写成规范的课程名，并在点击某个网站后对该网站结果挑选排序并说明理由（用 设置 → AI 里「记忆管理与AI辅助资料排序」的预设与思考强度）">AI 辅助</span>
+              </label>
+            </div>
+          </header>
+
+          <div class="materials-site-grid" role="group" aria-label="资料来源网站列表">
+            <button v-for="site in siteBuckets" :key="site.key" type="button"
+                    class="materials-site-card"
+                    :class="{ active: activeSite?.key === site.key, empty: site.total === 0 }"
+                    :aria-pressed="activeSite?.key === site.key"
+                    :data-tip="site.url"
+                    @click="materials.toggleSite(site.key)">
+              <span class="site-card-top">
+                <span class="site-card-name">{{ site.label }}</span>
+                <span class="site-card-count" :class="{ zero: site.total === 0 }">
+                  {{ site.total > 0 ? `${site.total} 条` : (isSiteUnsynced(site.key) ? '未同步' : '0 条') }}
+                </span>
+              </span>
+              <span class="site-card-url">{{ shortSiteUrl(site) }}</span>
+            </button>
+          </div>
+        </section>
+
+        <section v-if="activeSite" class="materials-group materials-site-results">
           <header class="materials-group-head">
-            <h2>网络资料<span>{{ countLabel }}</span></h2>
-            <div class="materials-rerank-row">
+            <div class="materials-site-results-bar">
+              <h2>{{ activeSite.label }}<span>{{ activeCountLabel }}</span></h2>
+              <span class="materials-site-results-url">{{ activeSite.url }}</span>
+            </div>
+            <div v-if="activeSite.results.length && rerankLine" class="materials-rerank-row">
               <p class="materials-rerank" role="status">
                 {{ rerankLine }}
                 <button v-if="showSettingsHint" type="button" class="link-button" @click="emit('settings')">去设置</button>
               </p>
-              <label class="materials-toggle">
-                <input type="checkbox" role="switch" :checked="state.prefs.aiRerank"
-                       @change="onToggleAi">
-                <span data-tip="让模型先把查询改写成规范的课程名，再在结果里挑选并说明理由（用 设置 → AI 里「记忆管理与AI辅助资料排序」的预设与思考强度）">AI 辅助</span>
-              </label>
             </div>
           </header>
-          <ol class="materials-list">
+          <ol v-if="activeSite.results.length" class="materials-list">
             <MaterialResultRow v-for="hit in materials.displayed.value" :key="hit.id" :hit="hit"
-                               :reason="state.rerank.reasons[hit.id]" :prefer-mirror="state.prefs.preferMirror"
+                               :reason="state.rerank.reasons[hit.id]"
                                @open="openLink" @copy="copyLink" @open-document="id => emit('open-document', id)" />
           </ol>
+          <div v-else class="materials-site-empty">
+            <template v-if="isSiteUnsynced(activeSite.key)">
+              <p>「{{ activeSite.label }}」尚未同步到本机索引，更新索引后即可搜索该网站资料。</p>
+              <button type="button" class="head-button" :disabled="syncDisabled" @click="materials.startSync()">
+                {{ syncButtonLabel }}
+              </button>
+            </template>
+            <p v-else>「{{ activeSite.label }}」下没有找到与「{{ state.search.submitted }}」足够相关的资料，可以切换上方其他网站看看。</p>
+          </div>
         </section>
       </template>
     </div>
@@ -388,6 +449,7 @@ function onToggleAi(event: Event) {
 .materials-page > .materials-heading,
 .materials-page > .materials-banner,
 .materials-page > .materials-search,
+.materials-page > .materials-rewritten,
 .materials-page > .materials-body { width: 100%; max-width: 1040px; margin-inline: auto; }
 .materials-heading { align-items: flex-start; gap: 10px; flex-wrap: wrap; }
 .materials-head-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
@@ -453,7 +515,7 @@ function onToggleAi(event: Event) {
 .materials-empty .spinner { margin-right: 0; }
 .materials-sources-list { margin: 0; padding-left: 18px; color: var(--muted); font-size: 12.5px; line-height: 1.9; }
 .materials-note { color: var(--muted); font-size: 12px; }
-.materials-rewritten { margin: -6px 0 0; }
+.materials-rewritten { margin-top: -6px; margin-bottom: 0; }
 .materials-progress { color: var(--muted); font-size: 12.5px; }
 progress { width: 100%; height: 6px; accent-color: var(--accent); }
 .materials-idle { display: flex; flex-direction: column; gap: 9px; padding: 18px 0; }
@@ -473,6 +535,61 @@ progress { width: 100%; height: 6px; accent-color: var(--accent); }
 .materials-group h2 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; font-size: 14px; }
 .materials-group h2 span { color: var(--muted); font-size: 12px; font-weight: 500; }
 .materials-group-head { display: flex; flex-direction: column; gap: 4px; }
+.materials-sites-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap; margin-bottom: 10px;
+}
+.materials-sites-title h2 { margin: 0; }
+.materials-sites-tools { display: inline-flex; align-items: center; gap: 14px; }
+.materials-site-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
+}
+.materials-site-card {
+  display: flex; flex-direction: column; align-items: stretch; gap: 4px;
+  padding: 12px 14px; border: 1px solid var(--hairline); border-radius: var(--r-card, var(--r-control));
+  background: var(--frost, var(--fill-2)); color: var(--ink);
+  font: inherit; text-align: left; cursor: pointer;
+  transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease;
+}
+.materials-site-card:hover {
+  border-color: var(--accent); background: var(--frost-hover, var(--fill-3));
+}
+.materials-site-card.active {
+  border-color: var(--accent);
+  background: var(--accent-soft, var(--frost-hover, var(--fill-3)));
+  box-shadow: 0 0 0 2px var(--accent-ring, transparent);
+}
+.materials-site-card.empty:not(.active) { opacity: .72; }
+.site-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.site-card-name { font-size: 14px; font-weight: 700; color: var(--ink); }
+.materials-site-card.active .site-card-name { color: var(--accent); }
+.site-card-count {
+  flex: none; padding: 1px 8px; border-radius: var(--r-full);
+  background: var(--accent-soft, var(--fill-3)); color: var(--accent);
+  font-size: 11.5px; font-weight: 600;
+}
+.site-card-count.zero { background: var(--fill-3); color: var(--muted); font-weight: 500; }
+.site-card-url {
+  color: var(--secondary); font-family: var(--font-mono); font-size: 11.5px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.materials-site-results {
+  padding-top: 10px; border-top: 1px solid var(--hairline);
+}
+.materials-site-results-bar {
+  display: flex; align-items: baseline; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap;
+}
+.materials-site-results-bar h2 { margin-bottom: 4px; }
+.materials-site-results-url {
+  color: var(--muted); font-family: var(--font-mono); font-size: 11.5px;
+  word-break: break-all;
+}
+.materials-site-empty {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 10px;
+  padding: 16px 4px; color: var(--muted); font-size: 13px; line-height: 1.7;
+}
+.materials-site-empty p { margin: 0; }
 .materials-rerank-row { display: flex; align-items: center; gap: 12px; justify-content: space-between; flex-wrap: wrap; }
 .materials-rerank { margin: 0; color: var(--muted); font-size: 12px; }
 .materials-toggle { display: inline-flex; align-items: center; gap: 6px; color: var(--secondary); font-size: 12px; }
@@ -498,6 +615,7 @@ progress { width: 100%; height: 6px; accent-color: var(--accent); }
   .materials-head-actions { width: 100%; }
   .materials-search { flex-wrap: wrap; }
   .materials-rerank-row { align-items: flex-start; }
+  .materials-site-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 520px) {
   .materials-heading h1 { font-size: 18px; }

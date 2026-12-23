@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import AppIcon from '../ui/AppIcon.vue'
+import { SOURCE_LABELS } from '../../materials/types.ts'
 import type { MaterialHit, MaterialLink } from '../../materials/types.ts'
 
-const props = defineProps<{ hit: MaterialHit; reason?: string; preferMirror: boolean }>()
+const props = defineProps<{ hit: MaterialHit; reason?: string }>()
 const emit = defineEmits<{
   open: [link: MaterialLink]
   copy: [url: string]
@@ -11,21 +12,23 @@ const emit = defineEmits<{
 }>()
 
 const primary = computed<MaterialLink>(() => {
-  const links = props.hit.links
-  if (props.preferMirror) {
-    const mirror = links.find(link => link.host === 'arxiv.jaison.ink')
-    if (mirror) return mirror
+  if (props.hit.links.length) return props.hit.links[0]
+  const host: MaterialLink['host'] = props.hit.url.startsWith('https://pan.baidu.com/')
+    ? 'pan.baidu.com'
+    : (props.hit.url.startsWith('https://arxiv.jaison.ink/') ? 'arxiv.jaison.ink' : 'github.com')
+  return {
+    id: props.hit.id,
+    source: props.hit.source,
+    label: SOURCE_LABELS[props.hit.source],
+    host,
   }
-  return links[0]
 })
 
-const others = computed(() => props.hit.links
-  .filter(link => link.id !== primary.value.id)
-  .slice(0, 3))
-
-const openLabel = computed(() => (primary.value.host === 'github.com'
-  ? '在 GitHub 打开'
-  : '在破壁计划打开'))
+const openLabel = computed(() => {
+  if (primary.value.host === 'github.com') return '在 GitHub 打开'
+  if (primary.value.host === 'pan.baidu.com') return '在百度网盘打开'
+  return '在破壁计划打开'
+})
 
 const sizeText = computed(() => {
   const size = props.hit.size || 0
@@ -35,7 +38,7 @@ const sizeText = computed(() => {
 
 const categoryText = computed(() => {
   const text = props.hit.category || ''
-  return text.length > 30 ? `${text.slice(0, 30)}…` : text
+  return text.length > 44 ? `${text.slice(0, 44)}…` : text
 })
 
 const metaLine = computed(() => [
@@ -69,9 +72,6 @@ const ownedTip = computed(() => (props.hit.owned
     <div class="material-actions">
       <button type="button" class="material-open" :aria-label="`${openLabel}：${hit.title}`" @click="emit('open', primary)">
         <AppIcon name="external" :size="13" />{{ openLabel }}
-      </button>
-      <button v-for="link in others" :key="link.id" type="button" class="material-mirror" @click="emit('open', link)">
-        {{ link.label }} 镜像
       </button>
       <button type="button" class="icon-button" aria-label="复制链接" data-tip="复制链接" @click="emit('copy', hit.url)">
         <AppIcon name="copy" :size="13" />
